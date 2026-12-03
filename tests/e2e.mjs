@@ -117,10 +117,37 @@ async function finishSeedStory(page, touch) {
     await page.reload();
     await page.locator('#loading').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('#end').isVisible(), true, 'the ending survives reload');
+    await checkSeedProfileRestore(page);
     await choose('Start a new story');
     await page.waitForFunction(() => document.querySelector('#chapter').textContent === 'One small seed');
     assert.equal(await marks(), 0, 'a new story resets the bookmark and run score');
   }
+}
+
+async function checkSeedProfileRestore(page) {
+  const first = await page.evaluate(() => Arcade.progress());
+  const otherId = 'SEEDTESTPROFILE1';
+  for (const doc of [first, { playerId: otherId, games: {} }]) {
+    const response = await page.request.put(BASE + '/api/progress/' + doc.playerId, { data: doc });
+    assert.equal(response.ok(), true, 'could not seed the restore fixture');
+  }
+  const gameUrl = page.url();
+  const restore = async id => {
+    await page.goto(BASE + '/');
+    await page.locator('#progressBtn').click();
+    await page.locator('#restoreInput').fill(id);
+    await page.locator('#restoreBtn').click();
+    await page.locator('#restoreBtn').click();
+    await page.getByText('The site loaded your progress.').waitFor();
+    await page.goto(gameUrl);
+    await page.locator('#loading').waitFor({ state: 'hidden' });
+  };
+  await restore(otherId);
+  assert.equal(await page.locator('#end').isVisible(), false, 'restoring a fresh profile must not show the previous ending');
+  assert.equal(await page.evaluate(() => window.__game.score), 0, 'restoring a fresh profile must not carry over points');
+  await page.getByRole('button', { name: 'Plant the seed', exact: true }).click();
+  await restore(first.playerId);
+  assert.equal(await page.locator('#end').isVisible(), true, 'restoring the original profile keeps its own ending');
 }
 
 async function playGame(browser, g) {

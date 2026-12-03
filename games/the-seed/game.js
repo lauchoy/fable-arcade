@@ -1,6 +1,6 @@
 import { boot } from '../shared/scene-runtime.js';
 
-const BOOKMARK_KEY = 'fable-arcade.the-seed.bookmark.v1';
+const BOOKMARK_PREFIX = 'fable-arcade.the-seed.bookmark.v1.';
 const CARE_POINTS = 200;
 const chapters = [
   {
@@ -46,9 +46,9 @@ const chapters = [
 const LAST = chapters.length - 1;
 const freshPage = chapter => ({ chapter, choice: null, cleared: false });
 
-function readBookmark() {
+function readBookmark(key) {
   try {
-    const page = JSON.parse(localStorage.getItem(BOOKMARK_KEY));
+    const page = JSON.parse(localStorage.getItem(key));
     if (Number.isInteger(page?.chapter) && chapters[page.chapter]
       && (page.choice === null || Number.isInteger(page.choice) && chapters[page.chapter].choices[page.choice])
       && typeof page.cleared === 'boolean'
@@ -106,7 +106,9 @@ function stageStory(e, page) {
 function theSeed(e) {
   const s = e.state;
   const find = selector => document.querySelector(selector);
-  const stored = !e.auto && !e.frozen ? readBookmark() : null;
+  const playerId = e.auto || e.frozen ? null : Arcade.player().id;
+  const bookmarkKey = playerId === null ? null : BOOKMARK_PREFIX + playerId;
+  const stored = bookmarkKey === null ? null : readBookmark(bookmarkKey);
   const preview = Math.floor((Number(e.params.get('t')) || 0) / 12);
   s.bookmark = stored || freshPage(e.frozen ? (preview % chapters.length + chapters.length) % chapters.length : 0);
   s.replay = null;
@@ -127,8 +129,8 @@ function theSeed(e) {
   const alternate = e.button('', () => care(1));
   const tabs = chapters.map(({ season }, index) => e.button(season, () => openChapter(index), nav));
   const startOver = () => {
-    if (!e.auto && !e.frozen) {
-      try { localStorage.removeItem(BOOKMARK_KEY); } catch {}
+    if (bookmarkKey !== null) {
+      try { localStorage.removeItem(bookmarkKey); } catch {}
     }
     location.reload();
   };
@@ -141,12 +143,15 @@ function theSeed(e) {
   document.addEventListener('keydown', event => {
     if (event.code === 'Space' && event.target instanceof HTMLButtonElement) event.stopPropagation();
   });
+  if (playerId !== null) window.addEventListener('storage', () => {
+    if (Arcade.player().id !== playerId) location.reload();
+  });
   e.hint('A year on a small island');
 
   function saveBookmark() {
-    if (e.auto || e.frozen) return;
+    if (bookmarkKey === null) return;
     try {
-      localStorage.setItem(BOOKMARK_KEY, JSON.stringify(s.bookmark));
+      localStorage.setItem(bookmarkKey, JSON.stringify(s.bookmark));
       saved = true;
     } catch { saved = false; }
   }
