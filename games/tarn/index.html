@@ -5,14 +5,112 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="../../assets/favicon.svg">
 <link rel="stylesheet" href="../shared/scene.css">
-<title>tarn - The Thirteen</title>
+<link rel="stylesheet" href="./tarn.css">
+<title>Tarn - The Thirteen</title>
 </head>
-<body>
-<canvas id="stage" aria-label="Interactive 3D game"></canvas>
-<header class="hud"><div class="eyebrow">THE THIRTEEN / 67.JS</div><h1 id="title"></h1><p id="hint"></p></header>
-<section class="dock" aria-label="Game controls"><div id="status" role="status"></div><div id="controls"></div><div id="details"></div></section>
-<nav class="tools" aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Restart</button><button id="sound" type="button">Enable sound</button></nav>
-<section id="end" hidden aria-label="Game result"><div class="end-card"><div class="eyebrow">PROGRESS SAVED</div><h2>Game cleared</h2><p id="end-score"></p><button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button></div></section>
+<body class="tarn">
+<main class="workbench" id="workbench" inert>
+  <header class="tarn-header">
+    <div><div class="eyebrow">THE THIRTEEN / CABINET 03</div><h1 id="title">Tarn</h1></div>
+    <nav aria-label="Game menu">
+      <button id="back" type="button">All games</button>
+      <button id="restart" type="button">Restart</button>
+      <details class="audio">
+        <summary>Audio</summary>
+        <div>
+          <button id="sound" type="button">Enable sound</button>
+          <label>Volume <input id="volume" type="range" min="0" max="100" value="55"></label>
+          <small>Each sound has a visual guide.</small>
+        </div>
+      </details>
+    </nav>
+    <p id="hint" hidden></p>
+  </header>
+  <figure class="speaker" aria-label="Tarn speaker display">
+    <canvas id="stage" aria-hidden="true"></canvas>
+    <svg id="schematic" hidden aria-hidden="true" viewBox="0 0 360 230">
+      <g class="schematic-case"><path d="M62 148v36c0 25 236 25 236 0v-36Z"/><ellipse cx="180" cy="148" rx="118" ry="35"/></g>
+      <g class="schematic-coil"><ellipse cx="180" cy="143" rx="83" ry="26"/><ellipse cx="180" cy="135" rx="83" ry="26"/><ellipse cx="180" cy="127" rx="83" ry="26"/></g>
+      <g class="schematic-fluid"><ellipse cx="180" cy="118" rx="98" ry="29"/><path d="M139 118l8-12 8 12 9-18 9 18 7-26 7 26 9-18 9 18 8-12 8 12" fill="none"/></g>
+    </svg>
+    <div class="speaker-label" aria-hidden="true"><span id="display-mode">01 / FIELD BENCH</span><span>T–03</span></div>
+    <figcaption>
+      <span id="scene-caption">FERROFLUID SPEAKER</span>
+      <button id="finish" type="button">Finish: Graphite</button>
+    </figcaption>
+  </figure>
+  <section class="console" aria-label="Tarn controls">
+    <ol class="route" aria-label="Game steps">
+      <li aria-current="step">01 Strength</li><li>02 Position</li><li>03 Parts</li>
+    </ol>
+    <div id="intro" class="pane">
+      <div class="eyebrow">THE FIELD BENCH</div>
+      <h2>Tune the field.</h2>
+      <p>Set the strength, guide the magnet, then open the speaker to see what makes it move.</p>
+      <button id="start" class="primary" type="button">Start calibration</button>
+      <button id="resume" type="button" hidden>Revisit last setup</button>
+    </div>
+    <div id="calibration" class="pane" hidden>
+      <div id="field-step" class="eyebrow"></div>
+      <h2 id="field-title"></h2>
+      <p id="field-goal"></p>
+      <div id="controls">
+        <div class="strength-control">
+          <div class="control-label"><label for="strength">Magnet strength</label><span id="strength-value" aria-hidden="true"></span></div>
+          <div class="strength-track">
+            <span id="strength-rail" aria-hidden="true"></span>
+            <input id="strength" type="range" min="0" max="1" step="0.01" value="0.15" aria-describedby="field-goal">
+          </div>
+        </div>
+        <div id="position-panel" hidden>
+          <div class="control-label"><span id="position-label">Magnet position</span><span id="position-value" aria-hidden="true"></span></div>
+          <div id="positions" role="group" aria-labelledby="position-label" aria-describedby="position-tip"></div>
+          <small id="position-tip">Tap a square or use the arrow keys on the grid. T marks the target.</small>
+        </div>
+      </div>
+      <div id="hold-label">Hold progress</div>
+      <progress id="hold-meter" aria-labelledby="hold-label" max="1" value="0"></progress>
+      <div id="status" role="status"></div>
+      <div class="actions">
+        <button id="assist" type="button" aria-pressed="false">Untimed assist</button>
+        <button id="check-field" class="primary" type="button" hidden>Check match</button>
+        <button id="next-field" class="primary" type="button" hidden>Next mark</button>
+      </div>
+    </div>
+    <div id="details" class="pane" hidden>
+      <div id="part-step" class="eyebrow"></div>
+      <h2 id="part-title" tabindex="-1"></h2>
+      <p id="part-copy"></p>
+      <button id="compare" class="primary" type="button">Compare signals</button>
+      <div id="signals" class="signals" hidden>
+        <div><svg aria-hidden="true" viewBox="0 0 100 32"><path id="wave-a"/></svg><strong id="signal-a"></strong></div>
+        <div><svg aria-hidden="true" viewBox="0 0 100 32"><path id="wave-b"/></svg><strong id="signal-b"></strong></div>
+      </div>
+      <p id="comparison" role="status"></p>
+      <div class="actions">
+        <button id="part-back" type="button" hidden>Previous part</button>
+        <button id="part-next" type="button" disabled>Next part</button>
+      </div>
+      <button id="revisit-back" type="button" hidden>Back to recap</button>
+    </div>
+    <section id="end" class="pane" hidden aria-labelledby="result-title">
+      <div id="result-kicker" class="eyebrow">FIELD NOTES / COMPLETE</div>
+      <h2 id="result-title">Speaker tuned.</h2>
+      <p id="end-score"></p>
+      <ul class="notes">
+        <li><strong>Strength</strong> lifts the fluid into spikes.</li>
+        <li><strong>Position</strong> moves the peak across the pool.</li>
+        <li><strong>Coil, fluid and case</strong> show how Tarn makes sound.</li>
+      </ul>
+      <p class="local-note">This device keeps your last speaker setup. A new run starts at the first mark.</p>
+      <div class="actions">
+        <button id="revisit" class="primary" type="button">Revisit speaker</button>
+        <button id="again" type="button">Play again</button>
+        <button id="exit" type="button">Back to all games</button>
+      </div>
+    </section>
+  </section>
+</main>
 <div id="loading" role="status">Loading the 3D scene.</div>
 <script src="../../assets/sdk.js"></script>
 <script src="../../assets/manifest.js"></script>

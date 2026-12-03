@@ -66,40 +66,6 @@ export function delphi(e) {
   };
 }
 
-export function tarn(e) {
-  const s = e.state; s.strength = 0.15; s.stage = 0; s.explode = 0; s.hold = 0;
-  const targets = [0.3, 0.6, 0.85];
-  const field = e.range('Magnet strength', 0, 1, 0.01, s.strength, v => { s.strength = v; });
-  const exploded = e.range('Open the speaker', 0, 1, 0.01, 0, v => { s.explode = v; });
-  e.button('Change finish', () => {
-    s.finish = ((s.finish || 0) + 1) % 3;
-    const material = ['ink', 'silver', 'gold'][s.finish]; e.set('body-shell', { material });
-  });
-  e.panel('<p>Move the pointer to move the magnet. Match each field mark. Hold it steady for one second.</p>');
-  e.wheel = delta => { s.explode = clamp(s.explode + Math.sign(delta) * 0.12, 0, 1); exploded.value = s.explode; };
-  const spikes = [...e.base.values()].filter(n => n.id.startsWith('spike-'));
-  e.update = dt => {
-    if (e.keys.has('ArrowUp')) s.strength = clamp(s.strength + dt * 0.3, 0, 1);
-    if (e.keys.has('ArrowDown')) s.strength = clamp(s.strength - dt * 0.3, 0, 1);
-    if (e.auto && s.stage < 3) s.strength = mix(s.strength, targets[s.stage], Math.min(1, dt * 5));
-    field.value = s.strength;
-    const mx = e.started ? e.pointer.nx : Math.sin(e.t * 0.6) * 0.6;
-    const mz = e.started ? -e.pointer.ny : Math.cos(e.t * 0.5) * 0.5;
-    for (const n of spikes) {
-      const d = Math.hypot(n.translation[0] - mx, n.translation[2] - mz);
-      e.set(n.id, { scale: [1, 0.13 + s.strength * Math.exp(-d * d * 1.3) * (1.6 + 0.12 * Math.sin(e.t * 3)), 1] });
-    }
-    e.set('dome', { translation: [0, s.explode * 1.9, 0] });
-    e.set('coil', { translation: [0, 0.6 + s.explode * 0.9, 0] });
-    e.set('body', { translation: [0, -s.explode * 0.35, 0] });
-    if (s.stage < 3 && (e.started || e.auto) && Math.abs(s.strength - targets[s.stage]) < 0.025) s.hold += dt;
-    else s.hold = 0;
-    if (s.hold >= 1) { e.mark('field-' + s.stage); s.stage++; s.hold = 0; }
-    e.status(s.stage < 3 ? 'Field ' + (s.stage + 1) + '/3. Set strength to ' + targets[s.stage].toFixed(2) + '.' : 'All fields match.');
-    if (s.stage === 3) e.finish();
-  };
-}
-
 export function comb(e) {
   const s = e.state; s.fill = 0; s.streamX = 1.4; s.pouring = false; s.chapter = 0;
   const pour = e.button('Start pouring', () => { s.pouring = !s.pouring; pour.textContent = s.pouring ? 'Stop pouring' : 'Start pouring'; });

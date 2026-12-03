@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
+import { tarnFallback, tarnPlaythrough } from './tarn-playthrough.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.E2E_PORT || 8091);
@@ -179,7 +180,8 @@ async function playGame(browser, g) {
     });
     if (!env) throw new Error('SDK never booted (window.__arcadeEnv missing)');
     result.frames = env.frames; result.fps = Math.round(env.fps); result.drew = !!env.drew;
-    if (!env.canvas || env.w < 300 || env.h < 300) errors.push('canvas missing or too small');
+    const minStageHeight = g.id === 'tarn' ? 180 : 300;
+    if (!env.canvas || env.w < 300 || env.h < minStageHeight) errors.push('canvas missing or too small');
     await page.screenshot({ path: path.join(SHOTS, `${String(g.rank).padStart(2, '0')}-${g.id}-start.png`) });
     await page.waitForFunction(id => {
       try {
@@ -232,6 +234,7 @@ async function playGame(browser, g) {
       await p2.mouse.click(p.x, p.y);
     } else if (g.id === 'tile-river') await p2.getByRole('button', { name: 'Hint', exact: true }).click();
     else if (['tarn', 'fast-lens', 'crystal-tumbler'].includes(g.id)) {
+      if (g.id === 'tarn') await p2.locator('#start').click();
       await p2.locator('#controls input').first().fill('0.8');
     } else if (g.id === 'comb') {
       await firstButton(); await p2.mouse.move(640, 200);
@@ -573,6 +576,14 @@ try {
   for (const g of SELECTED) mobile.push(await responsiveTest(browser, g));
   console.log('390px checks: ' + mobile.map(m => `${m.id}:${m.errors.length ? 'FAIL' : 'ok'}`).join('  '));
   for (const m of mobile) if (m.errors.length) console.log('   ' + m.id + ': ' + m.errors.join('; '));
+  if (SELECTED.some(g => g.id === 'tarn')) {
+    const tarn = [];
+    if (!mobileOnly) tarn.push(await tarnPlaythrough(browser, BASE, SHOTS, false));
+    tarn.push(await tarnPlaythrough(browser, BASE, SHOTS, true));
+    if (!mobileOnly) tarn.push(await tarnFallback(BASE));
+    results.push(...tarn);
+    for (const run of tarn) console.log(run.id + ': ' + (run.completed ? 'PASS' : 'FAIL: ' + run.errors.join('; ')));
+  }
   if (!ids && !mobileOnly) {
     const keyboard = await keyboardFocusTest(browser);
     console.log('\nKeyboard focus: ' + (keyboard.completed ? 'PASS' : '\n- ' + keyboard.errors.join('\n- ')));

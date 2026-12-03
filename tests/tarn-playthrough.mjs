@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { chromium } from 'playwright';
+
+export async function tarnPlaythrough(browser, base, shots, touch) {
+  const mode = touch ? 'touch' : 'desktop';
+  const result = { id: 'tarn-' + mode, completed: false, errors: [] };
+  const record = process.env.E2E_TARN_RECORD === '1';
+  const viewport = touch ? { width: 390, height: 844 } : { width: 1280, height: 800 };
+  const ctx = await browser.newContext({
+    viewport, hasTouch: touch, isMobile: touch,
+    reducedMotion: touch ? 'reduce' : 'no-preference',
+    recordVideo: record ? { dir: shots, size: viewport } : undefined,
+  });
+  const page = await ctx.newPage();
+  page.on('pageerror', error => result.errors.push(error.message));
+  const nameButton = name => page.getByRole('button', { name, exact: true });
+  const press = async name => touch ? nameButton(name).tap() : nameButton(name).press('Space');
+  const strength = page.getByRole('slider', { name: 'Magnet strength' });
+  const active = () => page.evaluate(() => document.activeElement.id);
+  const status = () => page.locator('#status').textContent();
+  const progress = () => page.evaluate(() => document.querySelector('#hold-meter').value);
+  const expectText = async (selector, text) => page.waitForFunction(([selector, text]) =>
+    document.querySelector(selector)?.textContent.includes(text), [selector, text]);
+  const shot = async name => {
+    if (!record) return;
+    await page.screenshot({ path: path.join(shots, 'tarn-' + mode + '-' + name + '.png'), fullPage: true });
+    await page.waitForTimeout(570);
+  };
+  async function setStrength(value) {
+    await strength.scrollIntoViewIfNeeded();
+    const box = await strength.boundingBox();
+    const x = box.x + 8 + (box.width - 16) * value, y = box.y + box.height / 2;
+    if (touch) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+    assert.equal(Number(await strength.inputValue()), value, 'native slider reaches the chosen value');
+  }
+  try {
+    await page.goto(base + '/games/tarn/index.html');
+    await page.waitForFunction(() => window.__game?.frame > 2);
+    assert.equal(await active(), 'start');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
+    await shot('01-start');
+    await press('Start calibration');
+    assert.equal(await active(), 'strength');
+    assert.match(await page.locator('#field-goal').textContent(), /0\.28–0\.32/);
+    assert.equal(await page.locator('#strength-rail').evaluate(el => el.style.getPropertyValue('--band-start')), '28%');
+    if (!touch) {
+      await strength.press('ArrowUp');
+      assert.equal(await strength.inputValue(), '0.16', 'native slider keys work');
+      await setStrength(0.28);
+      await page.waitForFunction(() => document.querySelector('#hold-meter').value > 0);
+      await strength.press('ArrowLeft');
+      assert.match(await status(), /Hold released/);
+      assert.equal(await progress(), 0);
+    }
+    await setStrength(0.30);
+    await expectText('#status', 'Mark locked');
+    assert.equal(await active(), 'next-field');
+    await shot('02-strength-lock');
+    await press('Next mark');
+    await setStrength(0.60);
+    await press('Map the field');
+
+    assert.match(await page.locator('#field-goal').textContent(), /top right/);
+    const corner = nameButton('Top right, target');
+    const size = await corner.boundingBox();
+    assert(size.width >= 44 && size.height >= 44, 'position cells are usable touch targets');
+    await setStrength(0.85);
+    assert.match(await status(), /Move the magnet to top right/);
+    assert.equal(await progress(), 0, 'strength alone does not start a position lock');
+    await shot('03-field-map');
+    if (touch) await corner.tap();
+    else {
+      await nameButton('Center').press('ArrowUp');
+      await nameButton('Top').press('ArrowRight');
+    }
+    assert.equal(await corner.getAttribute('aria-pressed'), 'true');
+    await press('Next mark');
+    await press('Untimed assist');
+    await press('Check match');
+    assert.match(await status(), /Not on target yet/);
+    await setStrength(0.45);
+    await press('Bottom, target');
+    assert.equal(await progress(), 0, 'untimed assist never starts a hold');
+    assert.match(await status(), /Check the match when ready/);
+    await press('Check match');
+    assert.match(await status(), /Continue when ready/);
+    await press('Open speaker');
+
+    for (const [i, title] of ['Voice coil', 'Ferrofluid', 'Speaker case'].entries()) {
+      assert.equal(await active(), 'compare');
+      assert.equal(await page.locator('#part-title').textContent(), title);
+      assert(await page.locator('#part-next').isDisabled(), 'the comparison guides advancement');
+      await press('Compare signals');
+      assert(await page.locator('#signals').isVisible());
+      const waves = await page.locator('#signals path').evaluateAll(nodes => nodes.map(node => node.getAttribute('d')));
+      assert.notEqual(...waves, 'each part provides two distinct visual signals');
+      await shot('0' + (i + 4) + '-part');
+      await press(i === 2 ? 'Read recap' : 'Next part');
+    }
+    assert.equal(await active(), 'revisit');
+    const clear = await page.evaluate(() => Arcade.state('tarn'));
+    assert.equal(clear.completed, true);
+    assert.deepEqual(clear.checkpoints, ['field-0', 'field-1', 'field-2', 'field-3', 'part-coil', 'part-fluid', 'part-case']);
+    await shot('07-recap');
+    await press('Revisit speaker');
+    assert.equal(await page.locator('#part-title').textContent(), 'Speaker case');
+    await press('Previous part');
+    await press('Finish: Graphite');
+    const audio = page.locator('.audio summary');
+    if (touch) await audio.tap();
+    else await audio.press('Space');
+    await press('Enable sound');
+    const volume = page.getByRole('slider', { name: 'Volume' });
+    if (touch) {
+      const box = await volume.boundingBox();
+      await page.touchscreen.tap(box.x + box.width * 0.75, box.y + box.height / 2);
+    } else await volume.press('ArrowRight');
+    const savedVolume = await volume.inputValue();
+    assert(Number(savedVolume) > 55, 'the volume changes with native input');
+    await press('Mute sound');
+    assert.equal(await page.evaluate(() => Arcade.sound.enabled), false);
+    if (touch) await audio.tap();
+    else await audio.press('Space');
+
+    await page.reload();
+    await page.locator('#loading').waitFor({ state: 'hidden' });
+    assert.equal(await active(), 'start');
+    assert(await nameButton('Finish: Silver').isVisible());
+    await press('Revisit last setup');
+    assert.equal(await page.locator('#part-title').textContent(), 'Ferrofluid');
+    assert(await page.locator('#signals').isVisible());
+    assert.equal(await page.locator('#volume').inputValue(), savedVolume);
+    assert.equal(await page.evaluate(() => Arcade.sound.enabled), false);
+    assert.deepEqual(await page.evaluate(() => Arcade.state('tarn').checkpoints), clear.checkpoints);
+    await shot('08-revisit');
+    await press('Back to recap');
+    await press('Play again');
+    await page.locator('#loading').waitFor({ state: 'hidden' });
+    assert.equal(await active(), 'start');
+    result.completed = !result.errors.length;
+  } catch (error) {
+    result.errors.push(error.message.split('\n')[0]);
+    if (record) await page.screenshot({ path: path.join(shots, 'tarn-' + mode + '-error.png') }).catch(() => {});
+  } finally {
+    const video = page.video();
+    await ctx.close();
+    if (video) await video.saveAs(path.join(shots, 'tarn-' + mode + '.webm'));
+  }
+  return result;
+}
+
+export async function tarnFallback(base) {
+  const result = { id: 'tarn-no-webgl', completed: false, errors: [] };
+  const browser = await chromium.launch({ args: ['--disable-webgl'] });
+  try {
+    const page = await browser.newPage();
+    page.on('pageerror', error => result.errors.push(error.message));
+    await page.goto(base + '/games/tarn/index.html?auto=1');
+    await page.locator('#schematic').waitFor();
+    await page.locator('#revisit').waitFor({ timeout: 30000 });
+    assert.equal(await page.evaluate(() => Arcade.state('tarn').completed), true);
+    result.completed = !result.errors.length;
+  } catch (error) {
+    result.errors.push(error.message.split('\n')[0]);
+  } finally { await browser.close(); }
+  return result;
+}
