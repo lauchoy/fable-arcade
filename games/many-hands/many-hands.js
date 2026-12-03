@@ -137,6 +137,8 @@ export function manyHands(e) {
   const restart = document.querySelector('#restart');
   restart.onclick = () => { storage(bookmarkKey, null); location.reload(); };
 
+  // The arcade's Restart reloads the frame with ?r=, which starts a fresh run.
+  if (live && e.params.has('r')) storage(bookmarkKey, null);
   if (live) {
     const saved = storage(bookmarkKey);
     const ids = new Set(Array.isArray(saved?.done) ? saved.done : []);
