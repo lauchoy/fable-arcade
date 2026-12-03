@@ -11,9 +11,9 @@ vm.runInNewContext(await read('assets/manifest.js'), manifest);
 
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
-await writeFile(path.join(output, 'index.html'), (await read('index.html')).replace(
-  'data-progress-mode="sync"', 'data-progress-mode="local"'
-));
+const index = await read('index.html');
+await writeFile(path.join(output, 'index.html'), process.argv.includes('--sync')
+  ? index : index.replace('data-progress-mode="sync"', 'data-progress-mode="local"'));
 
 const games = manifest.window.ARCADE_GAMES.map(({ id }) => id);
 await Promise.all([

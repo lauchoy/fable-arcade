@@ -1,11 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "npm run build:static",
-  "installCommand": "",
+  "buildCommand": "npm run build:static -- --sync",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/favicon.ico", "destination": "/assets/favicon.svg" }
+    { "source": "/favicon.ico", "destination": "/assets/favicon.svg" },
+    { "source": "/api/:route((?!progress-service(?:\\.mjs)?/?$).+)", "destination": "/api/progress-service?arcadeRoute=:route" }
   ],
   "headers": [
     {

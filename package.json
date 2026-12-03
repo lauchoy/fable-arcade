@@ -11,6 +11,7 @@
     "check": "node tests/check.mjs",
     "test:smoke": "node tests/smoke.mjs",
     "test:static": "npm run build:static && node tests/static.mjs",
+    "test:progress": "node tests/progress-contract.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "test:load": "node tests/load.mjs",
     "test:copy": "node tests/copy-audit.mjs",
@@ -23,6 +24,7 @@
     "playwright": "^1.65.0"
   },
   "dependencies": {
-    "67js": "npm:@codepawlhq/67js@^0.19.0"
+    "67js": "npm:@codepawlhq/67js@^0.19.0",
+    "pg": "8.23.1"
   }
 }
