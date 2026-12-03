@@ -5,14 +5,46 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="../../assets/favicon.svg">
 <link rel="stylesheet" href="../shared/scene.css">
-<title>the-seed - The Thirteen</title>
+<link rel="stylesheet" href="./story.css">
+<title>The seed - The Thirteen</title>
 </head>
 <body>
-<canvas id="stage" aria-label="Interactive 3D game"></canvas>
-<header class="hud"><div class="eyebrow">THE THIRTEEN / 67.JS</div><h1 id="title"></h1><p id="hint"></p></header>
-<section class="dock" aria-label="Game controls"><div id="status" role="status"></div><div id="controls"></div><div id="details"></div></section>
-<nav class="tools" aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Restart</button><button id="sound" type="button">Enable sound</button></nav>
-<section id="end" hidden aria-label="Game result"><div class="end-card"><div class="eyebrow">PROGRESS SAVED</div><h2>Game cleared</h2><p id="end-score"></p><button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button></div></section>
+<main>
+  <div class="illustration">
+    <canvas id="stage" aria-label="The tree and its gardener on a small island"></canvas>
+    <header class="hud">
+      <p class="eyebrow">THE THIRTEEN / A SEASONAL STORY</p>
+      <h1 id="title"></h1>
+      <p id="hint"></p>
+    </header>
+  </div>
+  <div class="pages">
+    <section id="story" aria-labelledby="chapter">
+      <nav id="chapters" aria-label="Chapters"></nav>
+      <div class="reading">
+        <h2 id="chapter"></h2>
+        <p id="status" role="status"></p>
+        <div id="controls"></div>
+      </div>
+    </section>
+    <section id="end" hidden aria-labelledby="ending">
+      <div class="reading">
+        <h2 id="ending" tabindex="-1">A seed for next spring</h2>
+        <p id="epilogue"></p>
+        <p id="end-score"></p>
+        <div class="end-actions">
+          <button id="replay" type="button">Replay chapters</button>
+          <button id="again" type="button">Start a new story</button>
+          <button id="exit" type="button">Back to all games</button>
+        </div>
+      </div>
+    </section>
+    <footer>
+      <p id="bookmark"></p>
+      <nav aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Start over</button><button id="sound" type="button">Enable sound</button></nav>
+    </footer>
+  </div>
+</main>
 <div id="loading" role="status">Loading the 3D scene.</div>
 <script src="../../assets/sdk.js"></script>
 <script src="../../assets/manifest.js"></script>
