@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
-import { playCorkGallery, verifyStreak } from '../games/cork-gallery/playtest.mjs';
+import { playCorkGallery, verifyStreak } from './cork-gallery.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.E2E_PORT || 8091);
