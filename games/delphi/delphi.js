@@ -114,7 +114,7 @@ export function delphi(e) {
     }
   }
 
-  function doScan(index) {
+  function doScan(index, focusKey) {
     const res = scanMark(s, index);
     if (!res.trail) return;
     scanTargetY = markers[index][1];
@@ -126,10 +126,10 @@ export function delphi(e) {
     } else {
       e.sound(360);
     }
-    showSection(index);
+    showSection(index, focusKey);
   }
 
-  function doInterpret(index, readingId) {
+  function doInterpret(index, readingId, focusKey) {
     const res = interpretTrail(s, index, readingId);
     if (!res.trail) return;
     if (res.changed) {
@@ -138,10 +138,10 @@ export function delphi(e) {
     } else if (res.switched) {
       e.sound(420);
     }
-    showSection(index);
+    showSection(index, focusKey);
   }
 
-  function doAsk(rawQuestion) {
+  function doAsk(rawQuestion, focusKey) {
     const res = evaluateOracleQuestion(s, rawQuestion);
     s.lastOracle = res;
     if (res.kind === 'complete' && res.milestone) {
@@ -155,7 +155,7 @@ export function delphi(e) {
       setFeedback(res.reply);
       e.sound(440);
     }
-    showSection(ORACLE_TAB);
+    showSection(ORACLE_TAB, focusKey);
     checkFinish();
     return res;
   }
@@ -178,7 +178,8 @@ export function delphi(e) {
       const prompt = el('p', 'delphi-note', 'Scan the ' + trail.markLabel.toLowerCase() + ' on the bust to reveal evidence.');
       const btn = el('button', 'delphi-primary', 'Scan ' + trail.markLabel.toLowerCase());
       btn.type = 'button';
-      btn.onclick = () => { e.started = true; e.interactionCount++; doScan(i); };
+      btn.dataset.focusKey = 'scan-panel';
+      btn.onclick = () => { e.started = true; e.interactionCount++; doScan(i, 'choice-' + trail.interpretations[0].id); };
       wrap.append(prompt, btn);
       return wrap;
     }
@@ -191,12 +192,13 @@ export function delphi(e) {
       const selected = s.readings[i] === option.id;
       const btn = el('button', selected ? 'delphi-choice active' : 'delphi-choice');
       btn.type = 'button';
+      btn.dataset.focusKey = 'choice-' + option.id;
       btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
       btn.append(
         el('span', 'delphi-choice-label', option.label + (selected ? ' (selected)' : '')),
         el('span', 'delphi-choice-text', option.text)
       );
-      btn.onclick = () => { e.started = true; e.interactionCount++; doInterpret(i, option.id); };
+      btn.onclick = () => { e.started = true; e.interactionCount++; doInterpret(i, option.id, 'choice-' + option.id); };
       choices.append(btn);
     });
     wrap.append(choices);
@@ -205,20 +207,22 @@ export function delphi(e) {
     if (interpreted && !done) {
       const goOracle = el('button', 'delphi-primary', 'Ask the oracle');
       goOracle.type = 'button';
-      goOracle.onclick = () => { e.started = true; e.interactionCount++; showSection(ORACLE_TAB); };
+      goOracle.dataset.focusKey = 'ask-oracle';
+      goOracle.onclick = () => { e.started = true; e.interactionCount++; showSection(ORACLE_TAB, 'oracle-input'); };
       actions.append(goOracle);
     }
 
     const refOpen = s.refsOpened.includes(i);
     const refBtn = el('button', 'delphi-ref-btn', refOpen ? 'Hide reference note' : trail.referenceTitle);
     refBtn.type = 'button';
+    refBtn.dataset.focusKey = 'ref-toggle';
     refBtn.setAttribute('aria-expanded', refOpen ? 'true' : 'false');
     refBtn.onclick = () => {
       e.started = true;
       e.interactionCount++;
       if (s.refsOpened.includes(i)) s.refsOpened = s.refsOpened.filter(x => x !== i);
       else s.refsOpened.push(i);
-      showSection(i);
+      showSection(i, 'ref-toggle');
     };
     actions.append(refBtn);
     wrap.append(actions);
@@ -253,6 +257,7 @@ export function delphi(e) {
     input.placeholder = 'Ask about tests, models, or limits';
     input.ariaLabel = 'Your question';
     input.maxLength = 160;
+    input.dataset.focusKey = 'oracle-input';
     const submit = el('button', '', 'Ask');
     submit.type = 'submit';
     form.append(input, submit);
@@ -262,7 +267,7 @@ export function delphi(e) {
       e.interactionCount++;
       const q = input.value;
       input.value = '';
-      doAsk(q);
+      doAsk(q, 'oracle-input');
     };
     wrap.append(form);
 
@@ -287,7 +292,7 @@ export function delphi(e) {
       chip.onclick = () => {
         e.started = true;
         e.interactionCount++;
-        doAsk(promptText);
+        doAsk(promptText, 'oracle-input');
       };
       promptList.append(chip);
     });
@@ -296,10 +301,14 @@ export function delphi(e) {
     return wrap;
   }
 
-  function showSection(i) {
+  function showSection(i, focusKey) {
     s.section = clamp(i, 0, ORACLE_TAB);
     detailsEl.replaceChildren(s.section === ORACLE_TAB ? renderOraclePanel() : renderTrailPanel(s.section));
     updateChrome();
+    if (focusKey && !e.auto) {
+      const target = detailsEl.querySelector('[data-focus-key="' + focusKey + '"]');
+      if (target) target.focus();
+    }
   }
 
   DELPHI_TRAILS.forEach((trail, i) => {
