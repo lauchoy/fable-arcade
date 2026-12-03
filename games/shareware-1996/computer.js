@@ -1,4 +1,4 @@
-import { blank, installInks, materialId, readDesk, routes, spriteCard, writeDesk } from './project.js';
+import { blank, installInks, materialId, readDesk, routes, spriteCard, writeDraft, writeSlot } from './project.js';
 import { editor } from './editor.js';
 import { deliveryApps } from './deliveries.js';
 import { diskRun } from './disk-run.js';
@@ -71,7 +71,7 @@ export function computer(e) {
   roomStatus.tabIndex = -1;
 
   function save() {
-    return !e.auto && !e.frozen && writeDesk(s.pixels, desk.slots, ...s.tested, s.nightOpen);
+    return !e.auto && !e.frozen && writeDraft(s.pixels, ...s.tested, s.nightOpen);
   }
   function status() {
     const text = s.printing ? 'The printer is making your ' + (s.printKind === 'sprite' ? 'sprite proof.' : s.printKind + '.')
@@ -190,7 +190,9 @@ export function computer(e) {
     guide.textContent = help;
     content.append(label, heading, guide);
     if (app === 'Sprite') {
-      editor({ content, s, button, message, changed, save, slots: desk.slots, next: () => {
+      readDesk().slots.forEach((slot, i) => { if (slot) desk.slots[i] = slot; });
+      const saveSlot = index => !e.auto && !e.frozen && writeSlot(index, desk.slots[index]);
+      editor({ content, s, button, message, changed, saveSlot, slots: desk.slots, next: () => {
         if (s.drawn) show('Game', true);
         else message('Paint at least one cell with an ink first.');
       } });

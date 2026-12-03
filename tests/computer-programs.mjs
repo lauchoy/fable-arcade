@@ -157,8 +157,21 @@ try {
   await open('Sprite');
   await click('Undo');
   assert.equal((await state(page, 'pixels'))[68], 1);
-  await page.locator('.disk-tools summary').click();
-  await click('Save slot 1');
+  const staleWindow = await page.context().newPage();
+  try {
+    await staleWindow.goto(url + '?os=1&app=Sprite');
+    await cell(staleWindow, 69).waitFor();
+    await page.locator('.disk-tools summary').click();
+    await click('Save slot 1');
+    await cell(staleWindow, 69).tap();
+    await staleWindow.reload();
+    await staleWindow.locator('.disk-tools summary').click();
+    await button(staleWindow, 'Load slot 1').click({ timeout: 5000 });
+    assert.equal((await state(staleWindow, 'pixels'))[68], 1, 'a second window autosaving a draft must not erase a saved slot');
+    assert.equal((await state(staleWindow, 'pixels'))[69], 0);
+  } finally {
+    await staleWindow.close();
+  }
   const exportEvent = page.waitForEvent('download');
   await click('Export sprite');
   const file = await (await exportEvent).path();

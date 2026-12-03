@@ -47,14 +47,17 @@ export function decode(text) {
   } catch { return null; }
 }
 
-const key = 'shareware-1996:project-v1';
+const legacyKey = 'shareware-1996:project-v1';
+const draftKey = 'shareware-1996:draft-v1';
+const slotKey = index => 'shareware-1996:slot-v1:' + index;
 
 export function readDesk() {
   try {
-    const data = JSON.parse(localStorage.getItem(key)) ?? {};
+    const legacy = JSON.parse(localStorage.getItem(legacyKey)) ?? {};
+    const data = JSON.parse(localStorage.getItem(draftKey)) ?? legacy;
     return {
       draft: typeof data.draft === 'string' ? decode(data.draft) : null,
-      slots: [0, 1].map(i => typeof data.slots?.[i] === 'string' ? decode(data.slots[i]) : null),
+      slots: [0, 1].map(i => decode(localStorage.getItem(slotKey(i)) ?? legacy.slots?.[i])),
       tested: data.tested === true, nightTested: data.nightTested === true, nightOpen: data.nightOpen === true,
     };
   } catch {
@@ -62,11 +65,18 @@ export function readDesk() {
   }
 }
 
-export function writeDesk(pixels, slots, tested, nightTested, nightOpen) {
+export function writeDraft(pixels, tested, nightTested, nightOpen) {
   try {
-    localStorage.setItem(key, JSON.stringify({
-      draft: encode(pixels), slots: slots.map(slot => slot && encode(slot)), tested, nightTested, nightOpen,
+    localStorage.setItem(draftKey, JSON.stringify({
+      draft: encode(pixels), tested, nightTested, nightOpen,
     }));
+    return true;
+  } catch { return false; }
+}
+
+export function writeSlot(index, pixels) {
+  try {
+    localStorage.setItem(slotKey(index), encode(pixels));
     return true;
   } catch { return false; }
 }

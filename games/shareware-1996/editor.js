@@ -1,6 +1,6 @@
 import { blank, decode, encode, inkColour, inkName, palette, size } from './project.js';
 
-export function editor({ content, s, button, message, changed, save, slots, next }) {
+export function editor({ content, s, button, message, changed, saveSlot, slots, next }) {
   const layout = document.createElement('div');
   layout.className = 'editor-layout';
   layout.innerHTML = '<div class="editor-art"><div class="pixel-grid" role="group" aria-label="Sprite drawing grid"></div></div><div class="editor-tools"><p class="eyebrow">INK / 16 COLOURS</p><div class="palette" role="group" aria-label="Ink colours"></div><p class="ink-name"></p><div class="editor-actions"></div></div>';
@@ -163,7 +163,7 @@ export function editor({ content, s, button, message, changed, save, slots, next
       slots[i] = [...s.pixels];
       load.disabled = false;
       label();
-      message(save() ? 'Slot ' + (i + 1) + ' saved.' : 'Saved for this visit only. Export a copy to keep it.');
+      message(saveSlot(i) ? 'Slot ' + (i + 1) + ' saved.' : 'Saved for this visit only. Export a copy to keep it.');
     }, row);
     disks.append(row);
   });
