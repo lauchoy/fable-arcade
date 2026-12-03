@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import { checkPinballVariants, playPinball } from '../games/under-the-glass/playthrough.mjs';
 import { checkCombRecords, playComb } from './comb-playthrough.mjs';
 import { WALLS, suggest } from '../games/tile-river/board.js';
+import { playCorkGallery, verifyConcurrentRecords, verifyProfileRecords, verifyStreak } from './cork-gallery.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.E2E_PORT || 8091);
@@ -369,8 +370,12 @@ async function playGame(browser, g) {
       await playComb(p2, false, SHOTS);
     } else if (['many-hands', 'the-seed'].includes(g.id)) await firstButton();
     else if (g.id === 'cork-gallery') {
-      const p = await p2.evaluate(() => window.__game.project(window.__game.point('target-2').map((v, i) => v + (i === 1 ? 0.4 : 0))));
-      await p2.mouse.click(p.x, p.y);
+      await verifyConcurrentRecords(p2);
+      await verifyProfileRecords(p2);
+      await verifyStreak(p2);
+      await p2.reload();
+      await p2.waitForFunction(() => window.__game?.frame > 2);
+      await playCorkGallery(p2, false);
     } else if (g.id === 'shareware-1996') {
       await firstButton(); await p2.locator('[data-pixel="68"]').click();
     } else if (pinball) {
@@ -386,7 +391,7 @@ async function playGame(browser, g) {
         : id === 'the-seed' ? s.bookmark.choice !== null
         : id === 'fast-lens' ? s.aperture === 0.8
         : id === 'crystal-tumbler' ? Math.abs(s.angle - 0.8) < 0.01
-        : id === 'cork-gallery' ? s.fired > 0
+        : id === 'cork-gallery' ? e.done
         : id === 'shareware-1996' && s.drawn;
     }, g.id, { timeout: 10000 });
     if (crystal) {
@@ -721,6 +726,7 @@ async function responsiveTest(browser, g) {
     }
     await page.screenshot({ path: path.join(SHOTS, `${g.id}-mobile.png`) });
     if (crystal) await finishCrystalStudy(page, true);
+    if (g.id === 'cork-gallery') await playCorkGallery(page, true);
     if (pinball) await playPinball(page, { touch: true, capture: pinballCapture(page, 'touch') });
     if (comb) await checkCombRecords(page, true);
     if (seed) {
