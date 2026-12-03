@@ -1,4 +1,4 @@
-import { BAND_RADIUS, FINISHES, HOLD_SECONDS, POSITIONS, TARGETS, holdField, matchField, movePosition, readSetup } from './field.js';
+import { BAND_RADIUS, FINISHES, HOLD_SECONDS, POSITIONS, TARGETS, holdField, matchField, movePosition, peakScale, readSetup } from './field.js';
 import { PARTS, wave } from './story.js';
 
 const STORAGE_KEY = 'fable-arcade.tarn.setup.v1';
@@ -25,6 +25,8 @@ function speakerScene(e) {
   };
   const nodes = [...e.base.values()];
   const spikes = nodes.filter(n => n.id.startsWith('spike-'));
+  const dome = e.base.get('dome-glass');
+  const profile = e.recipe.geometries.find(g => g.id === spikes[0].geometry).profile;
   const caseDetails = nodes.filter(n => n.id === 'dial' || n.id.startsWith('vent-'));
   const base = e.recipe.camera;
   let spread = [0, 0, 0], finish, lastField, lastCaseDrop = 0;
@@ -33,22 +35,19 @@ function speakerScene(e) {
       finish = coat;
       e.set('body-shell', { material: FINISHES[finish].material });
     }
-    const field = strength + ':' + position;
-    if (field !== lastField) {
-      lastField = field;
-      const x = position % 3 - 1, y = Math.floor(position / 3) - 1;
-      const mx = 0.55 * (x + y), mz = 0.55 * (y - x);
-      for (const { id, translation: [px, , pz] } of spikes) {
-        const d = (px - mx) ** 2 + (pz - mz) ** 2;
-        e.set(id, { scale: [1, 0.11 + strength * 0.018 * Math.exp(-d * 1.3), 1] });
-      }
-    }
     const target = part?.spread || [0, 0, 0];
     spread = spread.map((v, i) => {
       const diff = target[i] - v;
       return reduceMotion.matches || Math.abs(diff) < 0.01 ? target[i] : v + diff * Math.min(1, dt * 9);
     });
     const [cover, coil, body] = spread;
+    const field = strength + ':' + position + ':' + cover;
+    if (field !== lastField) {
+      lastField = field;
+      for (const { id, translation } of spikes) {
+        e.set(id, { scale: [1, peakScale(strength, position, translation, dome, profile, cover), 1] });
+      }
+    }
     e.set('dome', { translation: [0, cover, 0] });
     e.set('coil', { translation: [0, 0.6 + coil, 0] });
     const caseDrop = body * 0.38;

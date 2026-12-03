@@ -3,7 +3,8 @@ import { testPinball } from '../games/under-the-glass/range.test.mjs';
 import { WALLS, startBoard, traceRiver, suggest, playMove, readRun } from '../games/tile-river/board.js';
 import { moveCircle, circleBlocked, segmentBox } from '../games/shared/worlds.js';
 import { optics } from '../games/shared/optics.js';
-import { TARGETS, holdField, matchField, movePosition, readSetup } from '../games/tarn/field.js';
+import tarnScene from '../games/tarn/scene.json' with { type: 'json' };
+import { POSITIONS, TARGETS, holdField, matchField, movePosition, peakScale, readSetup } from '../games/tarn/field.js';
 import { PARTS, wave } from '../games/tarn/story.js';
 import { ROUNDS, advanceRange, aimFor, createRange, launch, prizeFor, runStats, startRound } from '../games/cork-gallery/range.js';
 import { aimPour, CLEAN_LIMIT, inMouth, landing, newPour, RECIPES, recipeRecord, tickPour } from '../games/comb/pour.js';
@@ -148,6 +149,21 @@ assert.deepEqual(readSetup({ finish: 1, position: 8, strength: 54, part: 2, comp
 assert.deepEqual(readSetup({ finish: 3, position: 9, strength: '54', part: -1, sound: 'true', volume: -1 }, PARTS.length),
   { finish: 0, position: 4, strength: 15, part: null, compared: false, sound: false, volume: 55 });
 for (const part of PARTS) assert.notEqual(wave(part.cycles[0], part.amplitude?.[0]), wave(part.cycles[1], part.amplitude?.[1]));
+const dome = tarnScene.nodes.find(node => node.id === 'dome-glass');
+const profile = tarnScene.geometries.find(geometry => geometry.id === 'spike').profile;
+const peakHeight = Math.max(...profile.map(([, height]) => height));
+const apex = dome.translation[1] + dome.scale[1];
+for (const [position] of POSITIONS.entries()) {
+  for (const { translation } of tarnScene.nodes.filter(node => node.id.startsWith('spike-'))) {
+    const [x, y, z] = translation;
+    const closed = peakScale(100, position, translation, dome, profile, 0);
+    const tip = y + peakHeight * closed;
+    const glass = dome.translation[1] + dome.scale[1] * Math.sqrt(1 - (x / dome.scale[0]) ** 2 - (z / dome.scale[2]) ** 2);
+    assert(tip < apex && tip <= glass - 0.039, 'every closed tip clears the glass at full strength');
+  }
+}
+assert(peakScale(100, 4, [0, 0.88, 0], dome, profile, 2) > 1.9, 'an open dome keeps the original peak response');
+console.log('Tarn dome clearance passed: all nine magnet cells at maximum strength.');
 console.log('Tarn logic passed: visible band limits, dual field match, hold reset, direction bounds, settings and signal pairs.');
 
 const [clover, orange, buckwheat] = RECIPES;
