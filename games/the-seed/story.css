@@ -1,0 +1,108 @@
+html, body {
+  background: #182322;
+  overflow: auto;
+}
+
+main {
+  --season: #bddd9c;
+  display: grid;
+  grid-template-rows: minmax(300px, 1fr) auto;
+  min-height: 100dvh;
+}
+
+body[data-chapter="1"] main { --season: #f0cc88; }
+body[data-chapter="2"] main { --season: #f0ad80; }
+body[data-chapter="3"] main { --season: #b8daef; }
+
+.illustration { position: relative; min-height: 0; background: #283e43; }
+canvas#stage { position: absolute; inset: 0; touch-action: pan-y pinch-zoom; }
+.illustration::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  content: "";
+  background: linear-gradient(180deg, #121c2aa8, transparent 36%);
+}
+.hud { position: absolute; inset: 26px 0 auto; text-align: center; padding: 0 12px; }
+.hud h1 { font-size: clamp(36px, 5vw, 66px); margin: 0; }
+.hud .eyebrow { margin: 0; color: #f2e4c6; }
+#hint { margin: 4px auto 0; font: italic 16px Georgia, serif; }
+
+.pages {
+  z-index: 6;
+  border-top: 1px solid var(--season);
+  background: #182322;
+}
+#chapters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  max-width: 640px;
+  margin: auto;
+  counter-reset: chapters;
+}
+#chapters button {
+  counter-increment: chapters;
+  padding: 6px 2px;
+  border: 0;
+  border-bottom: 2px solid #f1e7d526;
+  background: transparent;
+  font: 12px/1.25 ui-monospace, monospace;
+}
+#chapters button::before {
+  display: block;
+  content: "0" counter(chapters);
+  color: var(--season);
+  font-size: 10px;
+  letter-spacing: .15em;
+}
+#chapters button[aria-current] {
+  background: #ffffff0a;
+  border-bottom-color: var(--season);
+  color: var(--season);
+}
+.reading { padding: 14px 16px 16px; text-align: center; }
+.reading h2 { margin: 0; font-size: clamp(25px, 4vw, 34px); font-weight: 400; }
+#status, #epilogue {
+  max-width: 52ch;
+  margin: 6px auto 14px;
+  color: #e9e2d4;
+  font: 16px/1.4 Georgia, serif;
+}
+#controls, .end-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+button { min-height: 44px; border-radius: 3px; }
+#controls button:first-child, #replay {
+  background: var(--season);
+  border-color: var(--season);
+  color: #172322;
+  font-weight: bold;
+}
+#controls button:first-child:hover, #replay:hover { background: #f1e7d5; }
+#end {
+  position: static;
+  display: block;
+  background: transparent;
+  backdrop-filter: none;
+}
+#end-score { margin: -3px 0 14px; color: var(--season); font: 12px/1.4 ui-monospace, monospace; }
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 18px;
+  padding: 0 8px max(5px, env(safe-area-inset-bottom));
+  border-top: 1px solid #f1e7d526;
+  background: #111918;
+  color: #b9c4b8;
+  font: 11px/1.4 ui-monospace, monospace;
+}
+footer p { margin: 8px 0 0; }
+footer button { padding: 5px 9px; border: 0; background: transparent; }
+
+@media (max-width: 600px) {
+  main { grid-template-rows: minmax(225px, 1fr) auto; }
+  .hud { top: 18px; }
+  .reading { padding: 12px 12px 14px; }
+  .end-actions { gap: 6px; }
+  .end-actions button { font-size: 14px; }
+}
