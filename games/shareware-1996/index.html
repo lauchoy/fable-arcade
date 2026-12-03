@@ -15,6 +15,14 @@
 <nav class="tools" aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Restart</button><button id="sound" type="button">Enable sound</button></nav>
 <section id="end" hidden aria-label="Game result"><div class="end-card"><div class="eyebrow">PROGRESS SAVED</div><h2 tabindex="-1">Game cleared</h2><p id="end-score"></p><button id="again" type="button">Play again</button><button id="continue-studio" type="button">Back to studio</button><button id="exit" type="button">Back to all games</button></div></section>
 <div id="loading" role="status">Loading the 3D scene.</div>
+<section id="start-error" hidden aria-labelledby="start-error-title">
+  <div class="end-card">
+    <h2 id="start-error-title" tabindex="-1">The studio could not open</h2>
+    <p>The 3D desk needs WebGL2. Try again or return to all games.</p>
+    <button data-retry type="button">Try again</button>
+    <button data-leave type="button">Back to all games</button>
+  </div>
+</section>
 <script src="../../assets/sdk.js"></script>
 <script src="../../assets/manifest.js"></script>
 <script type="module" src="./game.js"></script>

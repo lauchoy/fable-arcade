@@ -71,6 +71,8 @@
 #end .end-card{max-height:95dvh;overflow:auto;width:min(450px,94vw);padding:22px}
 #end .print-paper{margin:8px auto;width:min(185px,100%);text-align:left}
 #end .end-card .eyebrow{letter-spacing:.12em}
+#start-error{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:#17191a}
+#start-error h2{font-size:clamp(24px,5vw,36px)}
 @media(max-width:600px){
   .postbox{inset:0;transform:none;width:100%;height:100%;max-height:100dvh;border:0;border-radius:0}
   .postbox .postbox-bar{padding:8px 9px}

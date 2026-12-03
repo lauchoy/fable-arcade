@@ -123,10 +123,24 @@ async function playthrough(browser, touch) {
   }
 }
 
+async function webGLFallback() {
+  const noGL = await chromium.launch({ args: ['--disable-webgl'] });
+  try {
+    const page = await noGL.newPage();
+    await page.goto(url);
+    const error = page.getByRole('region', { name: 'The studio could not open' });
+    await error.waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'start-error-title');
+    assert(await error.getByRole('button', { name: 'Try again' }).isVisible());
+    await error.getByRole('button', { name: 'Back to all games' }).click();
+    await page.waitForURL(`http://127.0.0.1:${port}/index.html`);
+  } finally { await noGL.close(); }
+}
+
 try {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
   browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 320, height: 720 }, hasTouch: true, isMobile: true });
+  const page = await browser.newPage({ viewport: { width: 320, height: 720 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
   watch(page);
   await page.goto(url + '?os=1');
   await page.waitForFunction(() => window.__game?.frame > 0);
@@ -203,4 +217,6 @@ try {
   await playthrough(browser, false);
   await playthrough(browser, true);
   console.log('Draft, keyboard and pointer painting, print fidelity, and complete playthroughs passed on desktop and 390px touch.');
+  await webGLFallback();
+  console.log('WebGL-disabled studio shows accessible retry and exit controls.');
 } finally { await browser?.close(); server.kill('SIGTERM'); }

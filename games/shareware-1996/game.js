@@ -5,5 +5,12 @@ boot('shareware-1996', computer).then(() => {
   document.querySelector('#loading').hidden = true;
 }).catch(error => {
   console.error(error);
-  document.querySelector('#loading').textContent = 'The 3D scene could not start. This game needs WebGL2. Press Restart to try again.';
+  const loading = document.querySelector('#loading');
+  loading.hidden = true;
+  const fallback = document.querySelector('#start-error');
+  fallback.hidden = false;
+  for (const other of document.body.children) if (other !== fallback) other.inert = true;
+  fallback.querySelector('h2').focus();
+  fallback.querySelector('[data-retry]').onclick = () => location.reload();
+  fallback.querySelector('[data-leave]').onclick = () => Arcade.exit();
 });
