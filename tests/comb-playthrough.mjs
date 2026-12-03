@@ -109,5 +109,32 @@ export async function checkCombRecords(page, touch) {
   assert((await page.locator('#end-score').textContent()).includes(harvest.seconds + ' seconds.'));
   assert.equal(await page.evaluate(() => Arcade.state('comb').seconds), harvest.seconds);
   assert.equal(await page.locator('body').getAttribute('data-completed-again'), null);
+  if (!touch) await checkHostReplay(page);
   console.log('Comb ' + (touch ? 'touch' : 'desktop') + ': three jars sealed, recap and exhibits checked, only records restored.');
+}
+
+async function checkHostReplay(page) {
+  const host = new URL('../../', page.url()).href;
+  await page.goto(host);
+  const play = page.locator('#card-comb [data-play]');
+  const frame = page.frameLocator('#gameFrame');
+  const recipe = name => frame.getByRole('heading', { name, exact: true });
+  assert((await play.textContent()).includes('Play again'));
+  await play.click();
+  await recipe('Clover').waitFor();
+  assert.equal(await frame.locator('#fill-value').textContent(), '0%');
+  assert(await frame.getByRole('button', { name: 'Buckwheat', exact: true }).isEnabled());
+
+  await page.evaluate(() => {
+    Arcade.resetProgress();
+    Arcade.mark('comb', 'recipe-clover');
+  });
+  await page.goto(host);
+  assert((await play.textContent()).includes('Play'));
+  await play.click();
+  await recipe('Orange Blossom').waitFor();
+  await page.locator('#gameRestart').click();
+  await recipe('Clover').waitFor();
+  assert.equal(await frame.locator('#fill-value').textContent(), '0%');
+  assert(await frame.getByRole('button', { name: 'Clover', exact: true }).isEnabled());
 }

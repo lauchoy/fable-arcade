@@ -9,10 +9,12 @@ export function comb(e) {
   const progress = e.auto || e.frozen ? null : Arcade.state('comb');
   const records = RECIPES.map(recipe => recipeRecord(progress?.checkpoints ?? [], recipe));
   const firstUnfilled = records.findIndex(record => !record.filled);
-  const replay = e.params.has('replay');
-  if (replay) {
+  const restartRequested = e.params.has('replay') || (window.parent !== window && e.params.has('r'));
+  const replay = restartRequested || (window.parent !== window && progress?.completed);
+  if (restartRequested) {
     const url = new URL(location.href);
     url.searchParams.delete('replay');
+    url.searchParams.delete('r');
     history.replaceState(null, '', url.href);
   }
   const completed = replay ? 0 : firstUnfilled < 0 ? RECIPES.length : firstUnfilled;
