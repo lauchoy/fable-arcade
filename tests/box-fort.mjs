@@ -25,6 +25,7 @@ export async function playBoxFort(browser, base, shots) {
       const target = { x: center.x + dx, y: center.y + dy };
       if (touch) {
         await send('touchStart', [{ ...center, id: 1 }]);
+        if (Math.hypot(dx, dy) < 18) await send('touchMove', [{ x: center.x + 22, y: center.y, id: 1 }]);
         await send('touchMove', [{ ...target, id: 1 }]);
         await send('touchEnd');
       } else {
@@ -37,6 +38,7 @@ export async function playBoxFort(browser, base, shots) {
     async function turn(yaw, pitch) {
       for (let i = 0; i < 9; i++) {
         const s = await read();
+        assert.notEqual(s.phase, 'defeat', 'lost all stickers before the next shot or move');
         const delta = Math.atan2(Math.sin(yaw - s.yaw), Math.cos(yaw - s.yaw));
         if (Math.abs(delta) < 0.016 && Math.abs(pitch - s.pitch) < 0.016) return;
         const scale = touch ? 0.008 : 0.006;
@@ -136,8 +138,9 @@ export async function playBoxFort(browser, base, shots) {
       assert.equal((await read()).area, 2);
       await photograph('08-tower-spawn');
       await moveTo(2.55, -21.1);
-      await moveTo(2.55, -24.1);
+      await moveTo(2.55, -22.25);
       await fold(5);
+      await moveTo(2.55, -24.1);
       await fold(4);
       await photograph('09-tower-cleared');
       await moveTo(0, -30.1, { next: true });

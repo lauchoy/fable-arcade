@@ -67,13 +67,13 @@ function setup(e) {
   const initialArea = named >= 0 ? named : legacy >= 0 ? legacy : manual && Number.isInteger(stored) ? stored : 0;
   const solids = [...e.base.values()].filter(n => n.label === 'solid').map(n => bounds(n.id, n.translation, n.scale));
   const ui = Object.fromEntries(['deploy', 'room-tag', 'room-name', 'room-tip', 'status', 'hint', 'stickers',
-    'bands', 'reload', 'danger', 'danger-text', 'cue', 'fire', 'end', 'end-score', 'failure', 'retry-tip',
+    'bands', 'reload', 'danger', 'danger-text', 'cue', 'fire', 'end', 'failure', 'retry-tip',
     'retry', 'retreat', 'again', 'exit', 'back', 'restart', 'sound', 'volume', 'challenge'].map(id => [id, $(id)]));
   const touch = matchMedia('(any-pointer: coarse)');
   const mode = document.body.dataset;
   const pointerKeys = new Map();
   let drag = null, trigger = null, reload = false, tapFire = false;
-  let runSeconds = 0, shots = 0, hits = 0, eligible = initialArea === 0;
+  let runSeconds = 0, lastElapsed = 0, shots = 0, hits = 0, eligible = initialArea === 0;
   let soundWanted = saved(soundKey) === 'on';
   ui.volume.value = saved(volumeKey) ?? '65';
   const reticle = document.querySelector('.reticle');
@@ -102,8 +102,8 @@ function setup(e) {
   }
   function restart() {
     if (manual) remember(checkpointKey, null);
-    e.done = false; e.score = 0; e.state.marks = [];
-    runSeconds = 0; shots = 0; hits = 0; eligible = true;
+    e.done = false; e.score = 0; e.elapsed = 0; e.state.marks = [];
+    runSeconds = 0; lastElapsed = 0; shots = 0; hits = 0; eligible = true;
     ui.failure.hidden = true; ui.end.hidden = true;
     prepare(0);
     renderHud();
@@ -114,6 +114,7 @@ function setup(e) {
   }
   function play() {
     begin(s);
+    e.started = true;
     resetInput();
     unlockAudio();
     e.canvas.focus({ preventScroll: true });
@@ -151,7 +152,6 @@ function setup(e) {
     if (award) mark('golden-biscuit', 250);
     e.elapsed = runSeconds;
     e.finish();
-    text(ui['end-score'], 'Three rooms clear · ' + e.score + ' points');
     text(ui.challenge, award ? 'Golden biscuit earned · ' + accuracy + '% accuracy'
       : eligible ? accuracy + '% accuracy · Replay and land 80% for a golden biscuit.'
         : 'Start at the gate to try the golden biscuit accuracy challenge.');
@@ -322,7 +322,8 @@ function setup(e) {
   e.update = dt => {
     if (e.auto && s.phase === 'defeat') doRetry();
     const input = e.auto ? autoInput(s) : manualInput(dt);
-    if (s.phase === 'playing' || s.phase === 'clear') runSeconds += dt;
+    if (s.phase === 'playing' || s.phase === 'clear') runSeconds += Math.max(0, e.elapsed - lastElapsed);
+    lastElapsed = e.elapsed;
     const previous = [s.fired, s.hits];
     const result = step(s, input, dt, solids);
     shots += s.fired - previous[0]; hits += s.hits - previous[1];
