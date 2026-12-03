@@ -357,7 +357,7 @@ export function tarn(e) {
 
 export function fallback() {
   $('stage').hidden = true;
-  $('schematic').hidden = false;
+  $('schematic').removeAttribute('hidden');
   $('scene-caption').textContent = 'SPEAKER DIAGRAM / 3D UNAVAILABLE';
   const params = new URLSearchParams(location.search);
   const e = {
