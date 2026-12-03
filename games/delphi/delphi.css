@@ -32,7 +32,9 @@ body[data-game="delphi"] #details{flex:1 1 auto;min-height:0;overflow:auto;paddi
 .delphi-answer[data-kind="unknown"],.delphi-answer[data-kind="short"]{border-left-color:#c96b59}
 .delphi-prompts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .delphi-prompt{font:11px/1.3 ui-monospace,monospace;text-align:left;padding:6px 10px;min-height:36px}
-.delphi-recap{text-align:left;max-width:520px;margin:0 auto 16px}
+.delphi-recap{text-align:left;max-width:520px;margin:0 auto 14px}
+body[data-game="delphi"] .end-card{max-height:88vh;overflow:auto;padding:28px 32px}
+body[data-game="delphi"] .end-card h2{font-size:32px;margin-bottom:12px}
 .delphi-recap-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}
 .delphi-recap-item{display:grid;gap:3px;padding:10px 12px;border:1px solid var(--line);background:#ffffff08}
 .delphi-recap-item strong{font-weight:400;color:var(--gold);font-size:14px}
