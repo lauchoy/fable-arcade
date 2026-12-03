@@ -5,15 +5,67 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="../../assets/favicon.svg">
 <link rel="stylesheet" href="../shared/scene.css">
-<title>under-the-glass - The Thirteen</title>
+<link rel="stylesheet" href="./pinball.css">
+<title>Under the glass - The Thirteen</title>
 </head>
 <body>
-<canvas id="stage" aria-label="Interactive 3D game"></canvas>
-<header class="hud"><div class="eyebrow">THE THIRTEEN / 67.JS</div><h1 id="title"></h1><p id="hint"></p></header>
-<section class="dock" aria-label="Game controls"><div id="status" role="status"></div><div id="controls"></div><div id="details"></div></section>
-<nav class="tools" aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Restart</button><button id="sound" type="button">Enable sound</button></nav>
-<section id="end" hidden aria-label="Game result"><div class="end-card"><div class="eyebrow">PROGRESS SAVED</div><h2>Game cleared</h2><p id="end-score"></p><button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button></div></section>
-<div id="loading" role="status">Loading the 3D scene.</div>
+<canvas id="stage" tabindex="0" aria-label="Pinball playfield" aria-describedby="input-help"></canvas>
+<svg id="aim-guide" aria-hidden="true">
+  <path id="aim-path"></path><path id="shot-path"></path>
+  <circle id="rail-mark" class="rail-mark" r="5" hidden></circle>
+</svg>
+<div class="range-reticle" aria-hidden="true"></div>
+<span id="field-label" class="world-label" aria-hidden="true" hidden></span>
+<span id="ring-label" class="world-label" aria-hidden="true" hidden>Checkpoint ring</span>
+<header class="hud">
+  <div class="eyebrow">THE THIRTEEN / 11</div>
+  <h1 id="title">Under the glass</h1>
+  <p id="hint">A first-person pinball range</p>
+</header>
+<section class="dock" aria-label="Range controls">
+  <ol class="lanes" aria-label="Stations">
+    <li>01 Straight</li><li>02 Bank</li><li>03 Bumper</li>
+  </ol>
+  <div class="lane-readout">
+    <strong id="station"></strong>
+    <span id="targets"></span><span id="credits"></span>
+  </div>
+  <div id="status" role="status"></div>
+  <p id="bumper-state" hidden></p>
+  <p id="feedback" role="status"></p>
+  <div id="controls">
+    <button id="forward" type="button">Move forward</button>
+    <button id="walk-ring" type="button" hidden>Walk to ring</button>
+    <div class="charge-readout">
+      <label for="charge-meter">Power <span id="power"></span></label>
+      <progress id="charge-meter" value="0" max="100"></progress>
+    </div>
+    <button id="charge-button" type="button">Charge</button>
+  </div>
+  <p class="legend" id="input-help">
+    <span class="desktop-copy">Drag or use arrow keys to aim. Move with WASD. Hold Space or Charge, then release.</span>
+    <span class="touch-copy">Drag the playfield to aim. Hold Charge, then lift to shoot.</span>
+  </p>
+</section>
+<nav class="tools" aria-label="Game menu">
+  <button id="back" type="button">All games</button>
+  <button id="restart" type="button">New run</button>
+  <button id="sound" type="button">Enable sound</button>
+</nav>
+<dialog id="end" aria-labelledby="result-title" aria-describedby="end-score">
+  <div class="end-card">
+    <div id="result-kicker" class="eyebrow"></div>
+    <h2 id="result-title"></h2>
+    <p id="end-score"></p>
+    <p id="result-note"></p>
+    <button id="again" type="button" autofocus></button>
+    <button id="exit" type="button">Back to all games</button>
+  </div>
+</dialog>
+<div id="loading">
+  <span id="loading-message" role="status">Loading the 3D scene.</span>
+  <button id="reload" type="button" hidden>Try again</button>
+</div>
 <script src="../../assets/sdk.js"></script>
 <script src="../../assets/manifest.js"></script>
 <script type="module" src="./game.js"></script>
