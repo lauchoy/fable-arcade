@@ -245,7 +245,7 @@ export function tarn(e) {
     save();
   }
   function restoreSound() {
-    if (setup.sound && !Arcade.sound.enabled && Arcade.sound.enable()) $('sound').textContent = 'Mute sound';
+    if (setup.sound && setup.volume > 0 && !Arcade.sound.enabled) Arcade.sound.enable();
   }
   function showRecap() {
     if (e.frozen) return;
@@ -294,14 +294,22 @@ export function tarn(e) {
   };
   updateFinish();
   $('volume').value = setup.volume;
-  $('volume').oninput = event => { setup.volume = Number(event.target.value); save(); };
+  $('volume').oninput = event => {
+    setup.volume = Number(event.target.value);
+    restoreSound();
+    save();
+  };
   document.querySelector('.audio summary').onkeydown = event => {
     if (event.code === 'Space') event.stopPropagation();
   };
-  $('sound').onclick = () => {
-    setup.sound = !Arcade.sound.enabled;
+  const sound = $('sound');
+  const updateSoundLabel = () => { sound.textContent = setup.sound ? 'Mute sound' : 'Enable sound'; };
+  updateSoundLabel();
+  sound.onclick = () => {
+    setup.sound = !setup.sound;
     if (setup.sound) restoreSound();
-    else { Arcade.sound.mute(); $('sound').textContent = 'Enable sound'; }
+    else Arcade.sound.mute();
+    updateSoundLabel();
     save();
   };
   strength.oninput = () => adjust(Math.round(Number(strength.value) * 100), position);

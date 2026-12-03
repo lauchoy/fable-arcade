@@ -36,6 +36,16 @@ export async function tarnPlaythrough(browser, base, shots, touch) {
     assert.equal(Number(await strength.inputValue()), value, 'native slider reaches the chosen value');
   }
   try {
+    if (!touch) {
+      await page.addInitScript(() => {
+        window.tarnOscillators = 0;
+        const createOscillator = AudioContext.prototype.createOscillator;
+        AudioContext.prototype.createOscillator = function () {
+          window.tarnOscillators++;
+          return createOscillator.call(this);
+        };
+      });
+    }
     await page.goto(base + '/games/tarn/index.html');
     await page.waitForFunction(() => window.__game?.frame > 2);
     assert.equal(await active(), 'start');
@@ -155,6 +165,20 @@ export async function tarnPlaythrough(browser, base, shots, touch) {
     await press('Play again');
     await page.locator('#loading').waitFor({ state: 'hidden' });
     assert.equal(await active(), 'start');
+    if (!touch) {
+      await audio.press('Space');
+      await volume.press('Home');
+      await press('Enable sound');
+      assert.equal(await page.evaluate(() => window.tarnOscillators), 0, 'enabling at zero does not chime');
+      await page.reload();
+      await page.locator('#loading').waitFor({ state: 'hidden' });
+      await press('Start calibration');
+      assert.equal(await page.evaluate(() => window.tarnOscillators), 0, 'restoring at zero does not chime');
+      await audio.press('Space');
+      assert(await nameButton('Mute sound').isVisible(), 'zero volume preserves sound preference');
+      await volume.press('ArrowRight');
+      assert.equal(await page.evaluate(() => Arcade.sound.enabled), true, 'raising volume restores opted-in sound');
+    }
     result.completed = !result.errors.length;
   } catch (error) {
     result.errors.push(error.message.split('\n')[0]);
