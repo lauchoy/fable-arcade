@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
+import { checkPinballVariants, playPinball } from '../games/under-the-glass/playthrough.mjs';
 import { checkCombRecords, playComb } from './comb-playthrough.mjs';
 import { WALLS, suggest } from '../games/tile-river/board.js';
 
@@ -27,6 +28,10 @@ const mobileOnly = process.argv.includes('--mobile-only');
 const ids = hostOnly ? null : (many ? many.slice(8).split(',').filter(Boolean) : (only ? [only.slice(7)] : null));
 const SELECTED = hostOnly ? [] : (ids ? GAMES.filter(g => ids.includes(g.id)) : GAMES);
 const RECORD_SEED = process.env.E2E_SEED_RECORD === '1';
+const RECORD_PINBALL = process.env.E2E_PINBALL_RECORD === '1';
+const pinballCapture = (page, mode) => async name => {
+  if (RECORD_PINBALL) await page.screenshot({ path: path.join(SHOTS, `pinball-${mode}-${name}.png`), scale: 'css' });
+};
 fs.mkdirSync(SHOTS, { recursive: true });
 fs.rmSync(DATA, { recursive: true, force: true });
 
@@ -46,7 +51,7 @@ async function waitForHealth() {
   }
   throw new Error('server did not start:\n' + serverLog);
 }
-async function playWorldInput(page, id) {
+async function playWorldInput(page) {
   const options = { timeout: 10000 };
   await page.keyboard.down('KeyW');
   try {
@@ -63,11 +68,7 @@ async function playWorldInput(page, id) {
   await page.mouse.move(640, 250);
   await page.mouse.down();
   try {
-    if (id === 'under-the-glass') {
-      await page.waitForFunction(() => window.__game.state.charge > 0, null, options);
-    } else {
-      await page.waitForFunction(() => window.__game.state.fired > 0, null, options);
-    }
+    await page.waitForFunction(() => window.__game.state.fired > 0, null, options);
   } finally {
     await page.mouse.up();
   }
@@ -248,9 +249,10 @@ async function playGame(browser, g) {
   // (Input in the bot page would disable some games' attract mode.)
   const viewport = { width: 1280, height: 800 };
   const seed = g.id === 'the-seed';
+  const pinball = g.id === 'under-the-glass';
   const comb = g.id === 'comb';
   const ctx2 = await browser.newContext({
-    viewport, recordVideo: seed && RECORD_SEED || comb && RECORD_COMB ? { dir: SHOTS, size: viewport } : undefined,
+    viewport, recordVideo: (seed && RECORD_SEED || pinball && RECORD_PINBALL || comb && RECORD_COMB) ? { dir: SHOTS, size: viewport } : undefined,
   });
   const p2 = await ctx2.newPage();
   const inputErrors = [];
@@ -277,7 +279,9 @@ async function playGame(browser, g) {
       await p2.mouse.click(p.x, p.y);
     } else if (g.id === 'shareware-1996') {
       await firstButton(); await p2.locator('[data-pixel="68"]').click();
-    } else if (WORLD_GAMES.includes(g.id)) await playWorldInput(p2, g.id);
+    } else if (pinball) {
+      await playPinball(p2, { capture: pinballCapture(p2, 'desktop') });
+    } else if (WORLD_GAMES.includes(g.id)) await playWorldInput(p2);
     if (!WORLD_GAMES.includes(g.id)) await p2.waitForFunction(id => {
       const e = window.__game, s = e.state;
       return id === 'delphi' ? s.scanned.length > 0
@@ -304,6 +308,20 @@ async function playGame(browser, g) {
   } catch (e) { errors.push('input: ' + String(e.message || e).split('\n')[0].slice(0, 200)); }
   errors.push(...inputErrors);
   await ctx2.close();
+  if (pinball && RECORD_PINBALL) {
+    await p2.video().saveAs(path.join(SHOTS, 'pinball-desktop.webm'));
+    await p2.video().delete();
+  }
+  if (pinball && result.inputOk) {
+    const variants = await browser.newPage();
+    try {
+      await checkPinballVariants(variants, `${BASE}/games/${g.id}/index.html`);
+    } catch (e) {
+      errors.push('pinball variants: ' + String(e.message || e).split('\n')[0]);
+    } finally {
+      await variants.close();
+    }
+  }
   if (seed && RECORD_SEED) {
     await p2.video().saveAs(path.join(SHOTS, 'seed-desktop.webm'));
     await p2.video().delete();
@@ -322,16 +340,27 @@ async function frozenFrameTest(browser, g) {
   try {
     await page.goto(`${BASE}/games/${g.id}/index.html?t=4.2&seed=3`, { waitUntil: 'load', timeout: 20000 });
     await page.waitForFunction(() => window.__game?.frame > 2);
-    const a = await page.locator('#stage').screenshot();
+    const screenshot = g.id === 'under-the-glass'
+      ? () => page.evaluate(() => new Promise(resolve => {
+        const { renderer, canvas } = window.__game;
+        const render = renderer.render;
+        renderer.render = function (...args) {
+          renderer.render = render;
+          render.apply(this, args);
+          resolve(canvas.toDataURL());
+        };
+      }))
+      : () => page.locator('#stage').screenshot();
+    const a = await screenshot();
     await page.waitForTimeout(500);
-    const b = await page.locator('#stage').screenshot();
-    ok = Buffer.compare(a, b) === 0;
+    const b = await screenshot();
+    ok = typeof a === 'string' ? a.length > 100 && a === b : Buffer.compare(a, b) === 0;
   } catch (e) { ok = false; }
   await ctx.close();
   return { id: g.id, frozen: ok };
 }
 
-async function checkWorldTouchLook(page, touch, id, errors) {
+async function checkWorldTouchLook(page, touch, errors) {
   const state = () => page.evaluate(() => {
     const { camera, state: { fired, charge } } = window.__game;
     return { aim: camera.target.map((v, i) => v - camera.eye[i]), fired, charge };
@@ -350,8 +379,7 @@ async function checkWorldTouchLook(page, touch, id, errors) {
   }
   if (aimed.fired !== before.fired || aimed.charge !== 0) errors.push('canvas drag fired or charged a shot');
 
-  const pinball = id === 'under-the-glass';
-  const fire = page.getByRole('button', { name: pinball ? 'Charge' : 'Fire', exact: true });
+  const fire = page.getByRole('button', { name: 'Fire', exact: true });
   const box = await fire.boundingBox();
   const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(center.x, center.y);
@@ -362,21 +390,14 @@ async function checkWorldTouchLook(page, touch, id, errors) {
   await page.mouse.up({ button: 'right' });
   await waitFrames();
   const afterRightDrag = await state();
-  if (held.charge !== 0 || afterRightDrag.fired !== aimed.fired) errors.push('mouse right-drag from Fire or Charge charged or fired a shot');
+  if (held.charge !== 0 || afterRightDrag.fired !== aimed.fired) errors.push('mouse right-drag from Fire charged or fired a shot');
 
   await page.waitForFunction(() => window.__game.state.cooldown === 0);
-  if (pinball) {
-    await dispatch('touchStart', [center]);
-    await page.waitForFunction(() => window.__game.state.charge > 0);
-    if ((await state()).fired !== afterRightDrag.fired) errors.push('Charge fired before release');
-    await dispatch('touchEnd', []);
-  } else {
-    await fire.tap();
-  }
+  await fire.tap();
   await waitFrames();
   const fired = await state();
-  if (fired.fired !== afterRightDrag.fired + 1) errors.push('Fire or Charge did not shoot exactly once');
-  if (fired.aim.some((v, i) => Math.abs(v - afterRightDrag.aim[i]) > 1e-9)) errors.push('Fire or Charge moved camera aim');
+  if (fired.fired !== afterRightDrag.fired + 1) errors.push('Fire did not shoot exactly once');
+  if (fired.aim.some((v, i) => Math.abs(v - afterRightDrag.aim[i]) > 1e-9)) errors.push('Fire moved camera aim');
 }
 
 async function fastLensPlaythroughTest(browser) {
@@ -527,10 +548,11 @@ async function fastLensPlaythroughTest(browser) {
 async function responsiveTest(browser, g) {
   const viewport = { width: 390, height: 844 };
   const seed = g.id === 'the-seed';
+  const pinball = g.id === 'under-the-glass';
   const comb = g.id === 'comb';
   const ctx = await browser.newContext({
     viewport, deviceScaleFactor: 2, hasTouch: true, isMobile: true,
-    recordVideo: seed && RECORD_SEED || comb && RECORD_COMB ? { dir: SHOTS, size: viewport } : undefined,
+    recordVideo: (seed && RECORD_SEED || pinball && RECORD_PINBALL || comb && RECORD_COMB) ? { dir: SHOTS, size: viewport } : undefined,
   });
   const page = await ctx.newPage();
   const errors = [];
@@ -565,12 +587,13 @@ async function responsiveTest(browser, g) {
         } finally {
           await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         }
-        await checkWorldTouchLook(page, session, g.id, errors);
+        if (!pinball) await checkWorldTouchLook(page, session, errors);
       } finally {
         await session.detach();
       }
     }
     await page.screenshot({ path: path.join(SHOTS, `${g.id}-mobile.png`) });
+    if (pinball) await playPinball(page, { touch: true, capture: pinballCapture(page, 'touch') });
     if (comb) await checkCombRecords(page, true);
     if (seed) {
       await finishSeedStory(page, true);
@@ -578,6 +601,10 @@ async function responsiveTest(browser, g) {
     }
   } catch (e) { errors.push(String(e.message)); }
   await ctx.close();
+  if (pinball && RECORD_PINBALL) {
+    await page.video().saveAs(path.join(SHOTS, 'pinball-touch.webm'));
+    await page.video().delete();
+  }
   if (seed && RECORD_SEED) {
     await page.video().saveAs(path.join(SHOTS, 'seed-touch.webm'));
     await page.video().delete();

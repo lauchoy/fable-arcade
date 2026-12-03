@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { testPinball } from '../games/under-the-glass/range.test.mjs';
 import { WALLS, startBoard, traceRiver, suggest, playMove, readRun } from '../games/tile-river/board.js';
 import { moveCircle, circleBlocked, segmentBox } from '../games/shared/worlds.js';
 import { optics } from '../games/shared/optics.js';
@@ -153,3 +154,5 @@ const wide = measure(far, 0, 0.55);
 assert(wide.blocked < 3 && !wide.grade);
 assert.deepEqual(certificate([bright, deep]), { grade: 2, score: 500 });
 console.log('Fast Lens logic passed: two distances, all three grades, light/depth trade-off and certificate.');
+
+testPinball();
