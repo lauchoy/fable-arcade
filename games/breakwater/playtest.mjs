@@ -176,7 +176,17 @@ export async function playBreakwater(browser, base, shots, record = false) {
       assert.equal((await read(page)).vehicleHp, 2, 'rifle does not damage armour');
       step = 'bridge launcher';
       await input.forward(-10.65);
-      await input.press('#launcher', 'Digit2');
+      if (mobile) await input.press('#launcher', 'Digit2');
+      else {
+        const launcher = page.locator('#launcher');
+        await launcher.focus();
+        await page.keyboard.press('Space');
+        assert.equal(await page.locator('#launcher:focus').count(), 1, 'keyboard activation retains tool focus');
+        assert.equal((await read(page)).equipped, true);
+        await launcher.click();
+        await launcher.click();
+        assert.equal(await page.locator('#stage:focus').count(), 1, 'pointer activation returns focus to the stage');
+      }
       await wait(page, () => window.__game.state.equipped);
       await input.fire();
       assert.equal((await read(page)).vehicleHp, 1);

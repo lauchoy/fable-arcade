@@ -182,7 +182,11 @@ export function hud(e, restart) {
     tone(freq) { if (Number(volume.value)) Arcade.sound.tone({ freq, dur: 0.09, gain: Number(volume.value) * 0.0009 }); },
     controls(actions) {
       for (const [button, action] of [[launcher, actions.launcher], [smoke, actions.smoke], [reload, actions.reload]]) {
-        button.onclick = () => { if (!e.done && !e.frozen) action(); };
+        button.onclick = event => {
+          if (e.done || e.frozen) return;
+          action();
+          if (event.detail > 0) focusStage();
+        };
       }
     },
     retry(point) {
