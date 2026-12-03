@@ -308,7 +308,7 @@ async function frozenFrameTest(browser, g) {
   return { id: g.id, frozen: ok };
 }
 
-async function checkWorldTouchLook(page, touch, id, errors) {
+async function checkWorldTouchLook(page, touch, errors) {
   const state = () => page.evaluate(() => {
     const { camera, state: { fired, charge } } = window.__game;
     return { aim: camera.target.map((v, i) => v - camera.eye[i]), fired, charge };
@@ -327,8 +327,7 @@ async function checkWorldTouchLook(page, touch, id, errors) {
   }
   if (aimed.fired !== before.fired || aimed.charge !== 0) errors.push('canvas drag fired or charged a shot');
 
-  const pinball = id === 'under-the-glass';
-  const fire = page.getByRole('button', { name: pinball ? 'Charge' : 'Fire', exact: true });
+  const fire = page.getByRole('button', { name: 'Fire', exact: true });
   const box = await fire.boundingBox();
   const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(center.x, center.y);
@@ -339,21 +338,14 @@ async function checkWorldTouchLook(page, touch, id, errors) {
   await page.mouse.up({ button: 'right' });
   await waitFrames();
   const afterRightDrag = await state();
-  if (held.charge !== 0 || afterRightDrag.fired !== aimed.fired) errors.push('mouse right-drag from Fire or Charge charged or fired a shot');
+  if (held.charge !== 0 || afterRightDrag.fired !== aimed.fired) errors.push('mouse right-drag from Fire charged or fired a shot');
 
   await page.waitForFunction(() => window.__game.state.cooldown === 0);
-  if (pinball) {
-    await dispatch('touchStart', [center]);
-    await page.waitForFunction(() => window.__game.state.charge > 0);
-    if ((await state()).fired !== afterRightDrag.fired) errors.push('Charge fired before release');
-    await dispatch('touchEnd', []);
-  } else {
-    await fire.tap();
-  }
+  await fire.tap();
   await waitFrames();
   const fired = await state();
-  if (fired.fired !== afterRightDrag.fired + 1) errors.push('Fire or Charge did not shoot exactly once');
-  if (fired.aim.some((v, i) => Math.abs(v - afterRightDrag.aim[i]) > 1e-9)) errors.push('Fire or Charge moved camera aim');
+  if (fired.fired !== afterRightDrag.fired + 1) errors.push('Fire did not shoot exactly once');
+  if (fired.aim.some((v, i) => Math.abs(v - afterRightDrag.aim[i]) > 1e-9)) errors.push('Fire moved camera aim');
 }
 
 async function responsiveTest(browser, g) {
@@ -393,7 +385,7 @@ async function responsiveTest(browser, g) {
       await page.waitForTimeout(800);
       await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       if (!await page.evaluate(() => window.__game.state.player[2] < 2.8)) errors.push('touch forward control did not move the player');
-      await checkWorldTouchLook(page, session, g.id, errors);
+      if (!pinball) await checkWorldTouchLook(page, session, errors);
       await session.detach();
     }
     await page.screenshot({ path: path.join(SHOTS, `${g.id}-mobile.png`) });

@@ -65,6 +65,8 @@ function configureField(e) {
     e.hide('target-mark-' + id);
   }
   e.light = { ...e.scene.environment, keyColor: [1.25, 1.38, 1.45], ambientIntensity: 0.31 };
+  e.scene.apply([{ type: 'set-effects', effects: { ambientOcclusion: 0, bloom: { strength: 0 } } }],
+    { expectedRevision: e.scene.revision });
 }
 
 function range(e) {
@@ -72,7 +74,8 @@ function range(e) {
   const key = 'fable-arcade.pinball.checkpoint.' + playerId;
   let snapshot = stored(key);
   const save = e.auto || e.frozen ? null : decodeCheckpoint(snapshot);
-  const s = e.state = newRange(save || undefined);
+  const frozenArea = ['area1', 'area2', 'area3'].indexOf(e.params.get('state'));
+  const s = e.state = newRange(e.frozen ? { area: Math.max(0, frozenArea) } : save || undefined);
   const canvas = e.canvas, dialog = $('end');
   const charge = $('charge-button'), forward = $('forward'), ring = $('walk-ring');
   const station = $('station'), targets = $('targets'), credits = $('credits'), objective = $('status');
@@ -116,7 +119,10 @@ function range(e) {
   }
 
   function shoot(value) {
-    if (launch(s, value)) notify('Ball in play', 'hit', 340);
+    if (launch(s, value)) {
+      e.started = true;
+      notify('Ball in play', 'hit', 340);
+    }
   }
 
   function startCharge(owner) {
@@ -351,7 +357,9 @@ function range(e) {
     const left = active.targets.length - s.drops.size;
     text(targets, s.phase === 'ring' ? `Ring ${Math.floor(clamp(s.capture / RING_HOLD, 0, 1) * 100)}%`
       : left + (left === 1 ? ' target left' : ' targets left'));
-    text(objective, s.phase === 'ring' ? 'Walk onto the lit ring and stay there.' : training[s.area]);
+    text(objective, s.phase === 'ring' ? 'Walk onto the lit ring and stay there.'
+      : s.phase === 'loss' ? 'Out of credits. Retry this station.'
+      : s.phase === 'clear' ? 'All three stations cleared.' : training[s.area]);
     text(signal, message);
     signal.dataset.tone = tone;
     gate.hidden = !bumper;

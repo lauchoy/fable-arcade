@@ -43,15 +43,19 @@ export async function playPinball(page, { touch = false, capture = async () => {
   };
   const chargeEnd = () => touch ? dispatch('touchEnd') : page.keyboard.up('Space');
   const fire = async ({ power = 0.74, label, timed = false } = {}) => {
-    const before = await page.evaluate(() => window.__game.state.fired);
+    const before = await page.evaluate(() => {
+      const { fired, yaw, pitch } = window.__game.state;
+      return { fired, yaw, pitch };
+    });
     await chargeStart();
     await page.waitForFunction(value => window.__game.state.charge >= value, power);
-    assert.equal(await page.evaluate(() => window.__game.state.fired), before, 'charging never fires before release');
+    assert.equal(await page.evaluate(() => window.__game.state.fired), before.fired, 'charging never fires before release');
     assert(Number(await page.locator('#charge-meter').getAttribute('value')) >= Math.floor(power * 100));
     if (label) await capture(label);
     if (timed) await wait(() => window.__game.state.time % 4 < 0.92);
     await chargeEnd();
-    await page.waitForFunction(fired => window.__game.state.fired === fired + 1 && !window.__game.state.shot, before);
+    await page.waitForFunction(fired => window.__game.state.fired === fired + 1 && !window.__game.state.shot, before.fired);
+    assert.deepEqual(await page.evaluate(() => [window.__game.state.yaw, window.__game.state.pitch]), [before.yaw, before.pitch]);
   };
 
   try {

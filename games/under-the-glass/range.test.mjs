@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  STATIONS, RAIL, RING_Z, decodeCheckpoint, finalScore, launch, newRange,
+  STATIONS, RAIL, RING_Z, decodeCheckpoint, finalScore, launch, move, newRange,
   planShot, positionAt, resetArea, starsFor, targetAim, tick,
 } from './range.js';
 
@@ -14,6 +14,9 @@ export function testPinball() {
   };
 
   const s = newRange();
+  move(s, 0, -30);
+  assert(s.player[2] > STATIONS[0].targets[0].z, 'the launch line prevents walking past the plates');
+  resetArea(s);
   assert.equal(planShot(s, 0).result, 'drain');
   for (const target of STATIONS[0].targets) {
     Object.assign(s, targetAim(s, target));
