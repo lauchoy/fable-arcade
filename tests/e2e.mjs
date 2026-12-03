@@ -415,13 +415,24 @@ async function fastLensPlaythroughTest(browser) {
       await use('Capture specimen');
       await checkFocus(button('Issue certificate'));
       await shot('near-captured');
+      if (touch) {
+        await page.evaluate(() => {
+          // Model a restored record that kept its Gold stars but lost the Gold checkpoint.
+          Arcade.complete('fast-lens', { score: 500, stars: 3 });
+        });
+      }
+      await page.evaluate(() => Arcade.onProgress((_, event) => {
+        if (event.event === 'complete') window.lastLensAward = event.payload.stars;
+      }));
       await use('Issue certificate');
       const medal = touch ? 'Silver' : 'Gold';
       assert.match(await page.locator('#end-score').textContent(), new RegExp(medal + ' certificate'));
       await checkFocus(button('Play again'));
       assert.equal(await page.getByRole('dialog', { name: 'Bench certificate' }).isVisible(), true);
       assert.equal(await page.locator('#exposures li').count(), 2);
-      assert.equal(await page.evaluate(() => window.Arcade.state('fast-lens').stars), touch ? 2 : 3);
+      assert.equal(await page.evaluate(() => window.lastLensAward), touch ? 2 : 3);
+      assert.equal(await page.evaluate(() => window.Arcade.state('fast-lens').stars), 3);
+      assert.equal(await page.locator('#best-certificate').textContent(), 'Best saved award: Gold');
       await shot('certificate');
       await use('Play again');
       await page.waitForFunction(() => window.__game?.frame > 1);

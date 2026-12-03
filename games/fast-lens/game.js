@@ -148,10 +148,9 @@ function setup(e) {
     text('status', 'Bench complete. Certificate issued.');
     Arcade.mark(ID, 'bench-' + medal.toLowerCase());
     const progress = Arcade.complete(ID, { score, stars: grade, seconds: Math.round(e.elapsed) });
-    const marks = progress.games[ID].checkpoints;
-    const best = MEDALS.findLast(name => name && marks.includes('bench-' + name.toLowerCase()));
+    const best = MEDALS[progress.games[ID].stars];
     text('end-score', medal + ' certificate · ' + score + ' points');
-    text('best-certificate', 'Best certificate on this record: ' + best);
+    text('best-certificate', 'Best saved award: ' + best);
     s.captures.forEach((reading, index) => {
       const li = document.createElement('li');
       li.textContent = SPECIMENS[index].label + ': ' + MEDALS[reading.grade] + ' · ' + reading.live + ' live rays · depth spread ' + reading.depth.toFixed(1);
