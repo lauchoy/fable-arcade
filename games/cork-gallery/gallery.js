@@ -179,6 +179,7 @@ export function gallery(e) {
       const stats = runStats(s);
       const prize = prizeFor(stats, s.retries);
       if (!e.auto) {
+        record = readRecord();
         record = { accuracy: Math.max(stats.accuracy, record.accuracy), streak: Math.max(stats.streak, record.streak), prize: Math.max(prize, record.prize) };
         try { localStorage.setItem(RECORD_KEY, JSON.stringify(record)); } catch { /* storage is optional */ }
         refreshRecord();
