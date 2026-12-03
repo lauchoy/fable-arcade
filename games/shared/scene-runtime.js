@@ -1,6 +1,8 @@
 import { Renderer67 } from '../../assets/67js/67.module.js';
 import { createAgentScene, loadAgentSceneModules, resolveAgentShadow } from '../../assets/67js/agent-scene.js';
 
+const THREE_STAR_SECONDS = { I: 30, II: 45, III: 60, IV: 90 };
+
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const mix = (a, b, t) => a + (b - a) * t;
 export const quat = (axis, angle) => axis.map(v => v * Math.sin(angle / 2)).concat(Math.cos(angle / 2));
@@ -84,9 +86,11 @@ export async function boot(id, setup) {
       if (env.done || env.frozen) return;
       env.done = true;
       const seconds = Math.round(env.elapsed);
-      Arcade.complete(id, { score: env.score, stars: 3, seconds });
+      const target = THREE_STAR_SECONDS[entry.tier];
+      const stars = env.elapsed <= target ? 3 : env.elapsed <= target * 2 ? 2 : 1;
+      Arcade.complete(id, { score: env.score, stars, seconds });
       document.querySelector('#end').hidden = false;
-      document.querySelector('#end-score').textContent = env.score + ' points. ' + seconds + ' seconds.';
+      document.querySelector('#end-score').textContent = stars + '/3 stars. ' + env.score + ' points. ' + seconds + ' seconds.';
     },
     status(text) { document.querySelector('#status').textContent = text; },
     hint(text) { document.querySelector('#hint').textContent = text; },
@@ -105,7 +109,7 @@ export async function boot(id, setup) {
     panel(html) { document.querySelector('#details').innerHTML = html; },
     sound(freq = 280) { Arcade.sound.tone({ freq, dur: 0.09, gain: 0.08 }); },
   };
-  let disposed = false, raf = 0, last = null, slow = 0;
+  let disposed = false, raf = 0, last = null, slow = 0, lookTouch = null;
   function flush() {
     if (!pending.size) return;
     const ops = [...pending.values()]; pending.clear();
@@ -122,6 +126,8 @@ export async function boot(id, setup) {
     pointer.nx = e.clientX / env.w * 2 - 1; pointer.ny = 1 - e.clientY / env.h * 2;
   }
   function start() { env.started = true; env.attract = env.auto; env.interactionCount++; }
+  const isLookTouch = e => env.touchLook && e.pointerType === 'touch';
+  function releaseLookTouch(e) { if (lookTouch?.id === e.pointerId) lookTouch = null; }
   const listeners = [];
   function on(target, name, fn, options) { target.addEventListener(name, fn, options); listeners.push(() => target.removeEventListener(name, fn, options)); }
   on(window, 'keydown', e => {
@@ -131,14 +137,30 @@ export async function boot(id, setup) {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   });
   on(window, 'keyup', e => keys.delete(e.code));
-  on(window, 'blur', () => { keys.clear(); pointer.down = false; pointer.right = false; });
-  on(canvas, 'pointermove', position);
+  on(window, 'blur', () => { keys.clear(); pointer.down = false; pointer.right = false; lookTouch = null; });
+  on(canvas, 'pointermove', e => {
+    if (!isLookTouch(e)) { position(e); return; }
+    if (lookTouch?.id !== e.pointerId) return;
+    env.touchLook(e.clientX - lookTouch.x, e.clientY - lookTouch.y);
+    lookTouch.x = e.clientX; lookTouch.y = e.clientY;
+  });
   on(canvas, 'pointerdown', e => {
-    position(e); start(); pointer.down = e.button === 0; pointer.right = e.button === 2;
-    pointer.clicks.push({ x: e.clientX, y: e.clientY, button: e.button });
+    if (isLookTouch(e)) {
+      if (lookTouch) return;
+      lookTouch = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    } else {
+      position(e); pointer.down = e.button === 0; pointer.right = e.button === 2;
+      pointer.clicks.push({ x: e.clientX, y: e.clientY, button: e.button });
+    }
+    start();
     try { canvas.setPointerCapture(e.pointerId); } catch {}
   });
-  on(canvas, 'pointerup', e => { position(e); pointer.down = false; pointer.right = false; });
+  on(canvas, 'pointerup', e => {
+    if (isLookTouch(e)) { releaseLookTouch(e); return; }
+    position(e); pointer.down = false; pointer.right = false;
+  });
+  on(canvas, 'pointercancel', releaseLookTouch);
+  on(canvas, 'lostpointercapture', releaseLookTouch);
   on(canvas, 'contextmenu', e => e.preventDefault());
   on(canvas, 'wheel', e => { e.preventDefault(); start(); env.wheel?.(e.deltaY); }, { passive: false });
   on(window, 'resize', resize);
@@ -163,7 +185,10 @@ export async function boot(id, setup) {
     const rawDt = last === null || document.hidden ? 0 : Math.max(0, (now - last) / 1000);
     const dt = clamp(rawDt, 0, 0.1); last = now;
     env.dt = env.frozen ? 0 : dt;
-    if (!env.frozen) { env.t += dt; env.elapsed += env.done ? 0 : dt; }
+    if (!env.frozen) {
+      env.t += dt;
+      if (!env.done && (env.started || env.auto)) env.elapsed += rawDt;
+    }
     else env.t = Number(params.get('t')) || 0;
     env.frame++;
     if (rawDt > 0) env.fps = mix(env.fps, 1 / rawDt, 0.08);

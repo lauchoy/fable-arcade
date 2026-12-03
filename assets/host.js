@@ -115,7 +115,7 @@
   /* ---------------- progress drawer ------------------------------------ */
   var BADGES = [
     { id: 'first', name: 'First game', desc: 'Clear one game', test: function (s) { return s.cleared >= 1; } },
-    { id: 'cabinet', name: 'Four games', desc: 'Clear four games', test: function (s) { return G.slice(0, 4).every(function (g) { return isCleared(g.id); }); } },
+    { id: 'cabinet', name: 'Four games', desc: 'Clear four games', test: function (s) { return s.cleared >= 4; } },
     { id: 'half', name: 'Six games', desc: 'Clear six games', test: function (s) { return s.cleared >= 6; } },
     { id: 'world', name: 'All large games', desc: 'Clear the three largest games', test: function () { return G.filter(function (g) { return g.tier === 'IV'; }).every(function (g) { return isCleared(g.id); }); } },
     { id: 'gold', name: 'Three stars', desc: 'Get three stars on three games', test: function () { return G.filter(function (g) { return (gs(g.id) || {}).stars === 3; }).length >= 3; } },
@@ -198,6 +198,7 @@
     clearTimeout(state.syncTimer);
     if (!state.dirty || !navigator.onLine) return;
     var d = doc(), id = (d.playerId || A.player().id).toUpperCase();
+    var snapshot = localStorage.getItem(KEY);
     setSync('saving', 'Saving');
     state.dirty = false;
     fetch('/api/progress/' + encodeURIComponent(id), {
@@ -206,8 +207,9 @@
     }).then(function (res) { if (!res.ok) throw new Error('sync ' + res.status); return res.json(); })
       .then(function (out) {
         setSync('synced', 'Synced');
-        if (out && out.doc && out.doc.updatedAt > doc().updatedAt) {
-          localStorage.setItem(KEY, JSON.stringify(out.doc)); render();
+        if (out && out.doc && localStorage.getItem(KEY) === snapshot) {
+          var saved = JSON.stringify(out.doc);
+          if (saved !== snapshot) { localStorage.setItem(KEY, saved); render(); }
         }
       })
       .catch(function () { state.dirty = true; setSync('local', 'Saved on this device'); });
