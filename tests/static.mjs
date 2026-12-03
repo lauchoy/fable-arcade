@@ -105,6 +105,32 @@ try {
   assert.deepEqual(apiRequests, []);
   assert.deepEqual(errors, []);
   console.log('Static routes, cache/security headers, 13 catalog cards, Delphi and Tile River input, local progress after reload, no API calls.');
+
+  const preview = await browser.newPage();
+  let available = false;
+  let reads = 0;
+  await preview.route(base + '/', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('data-progress-mode="local"', 'data-progress-mode="sync"') });
+  });
+  await preview.route(base + '/api/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.startsWith('/api/progress/')) reads++;
+    const payload = url.pathname === '/api/stats' ? { players: 1, completions: 0 }
+      : url.pathname === '/api/leaderboard' ? { rows: [] } : { found: false, doc: null };
+    await route.fulfill({ status: available ? 200 : 503, json: available ? { ok: true, ...payload } : { ok: false } });
+  });
+  const unavailable = preview.waitForResponse(response => response.status() === 503);
+  await preview.goto(base, { waitUntil: 'domcontentloaded' });
+  await unavailable;
+  assert.match(await preview.locator('#syncText').textContent(), /Saved on this device/);
+  assert.equal(await preview.locator('#playerBtn').isVisible(), false);
+  available = true;
+  await preview.locator('#progressBtn').click();
+  await preview.locator('#restoreBtn').waitFor({ state: 'visible' });
+  assert.equal(await preview.locator('#syncText').textContent(), 'Synced');
+  assert.equal(reads, 2);
+  console.log('Sync-enabled catalog: local fallback on API outage and cloud controls restored on retry.');
 } finally {
   await browser?.close();
   if (server.listening) server.close();

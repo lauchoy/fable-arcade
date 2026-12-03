@@ -7,12 +7,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
+import { checkCombRecords, playComb } from './comb-playthrough.mjs';
 import { WALLS, suggest } from '../games/tile-river/board.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.E2E_PORT || 8091);
 const BASE = `http://127.0.0.1:${PORT}`;
 const SHOTS = process.env.E2E_SHOTS || '/tmp/fable-arcade-shots';
+const RECORD_COMB = !!process.env.COMB_VIDEO;
 const DATA = process.env.E2E_DATA || '/tmp/fable-arcade-e2e-data';
 const sandbox = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'assets/manifest.js'), 'utf8'), sandbox);
@@ -246,8 +248,9 @@ async function playGame(browser, g) {
   // (Input in the bot page would disable some games' attract mode.)
   const viewport = { width: 1280, height: 800 };
   const seed = g.id === 'the-seed';
+  const comb = g.id === 'comb';
   const ctx2 = await browser.newContext({
-    viewport, recordVideo: seed && RECORD_SEED ? { dir: SHOTS, size: viewport } : undefined,
+    viewport, recordVideo: seed && RECORD_SEED || comb && RECORD_COMB ? { dir: SHOTS, size: viewport } : undefined,
   });
   const p2 = await ctx2.newPage();
   const inputErrors = [];
@@ -267,7 +270,7 @@ async function playGame(browser, g) {
     else if (['tarn', 'fast-lens', 'crystal-tumbler'].includes(g.id)) {
       await p2.locator('#controls input').first().fill('0.8');
     } else if (g.id === 'comb') {
-      await firstButton(); await p2.mouse.move(640, 200);
+      await playComb(p2, false, SHOTS);
     } else if (['many-hands', 'the-seed'].includes(g.id)) await firstButton();
     else if (g.id === 'cork-gallery') {
       const p = await p2.evaluate(() => window.__game.project(window.__game.point('target-2').map((v, i) => v + (i === 1 ? 0.4 : 0))));
@@ -292,6 +295,7 @@ async function playGame(browser, g) {
     const after = await p2.evaluate(() => ({ frame: window.__arcadeEnv ? window.__arcadeEnv.frame : 0, started: window.__arcadeEnv ? window.__arcadeEnv.started : false }));
     result.inputOk = after.frame > 0 && after.started;
     if (!result.inputOk) errors.push('input page did not start or draw');
+    if (comb) await checkCombRecords(p2, false);
     if (seed) {
       await p2.locator('#restart').click();
       await p2.locator('#loading').waitFor({ state: 'hidden' });
@@ -302,6 +306,10 @@ async function playGame(browser, g) {
   await ctx2.close();
   if (seed && RECORD_SEED) {
     await p2.video().saveAs(path.join(SHOTS, 'seed-desktop.webm'));
+    await p2.video().delete();
+  }
+  if (comb && RECORD_COMB) {
+    await p2.video().saveAs(path.join(SHOTS, 'comb-desktop.webm'));
     await p2.video().delete();
   }
   result.ms = Date.now() - t0;
@@ -371,12 +379,158 @@ async function checkWorldTouchLook(page, touch, id, errors) {
   if (fired.aim.some((v, i) => Math.abs(v - afterRightDrag.aim[i]) > 1e-9)) errors.push('Fire or Charge moved camera aim');
 }
 
+async function fastLensPlaythroughTest(browser) {
+  const errors = [];
+  for (const touch of [false, true]) {
+    const mode = touch ? 'touch' : 'desktop';
+    const viewport = touch ? { width: 390, height: 844 } : { width: 1280, height: 800 };
+    const ctx = await browser.newContext({
+      viewport,
+      isMobile: touch, hasTouch: touch, reducedMotion: touch ? 'reduce' : 'no-preference',
+      recordVideo: process.env.E2E_LENS_RECORD === '1' ? { dir: SHOTS, size: viewport } : undefined,
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', error => errors.push(mode + ': ' + error.message));
+    const shot = name => page.screenshot({ path: path.join(SHOTS, 'fast-lens-' + mode + '-' + name + '.png') });
+    try {
+      await page.goto(BASE + '/games/fast-lens/index.html');
+      await page.waitForFunction(() => window.__game?.frame > 1);
+      await shot('bench');
+      const button = name => page.getByRole('button', { name, exact: true });
+      const use = async name => {
+        if (touch) await button(name).tap(); else await button(name).press('Space');
+      };
+      const iris = page.getByRole('slider', { name: 'Iris closure', exact: true });
+      const focus = page.getByRole('slider', { name: 'Focus position', exact: true });
+      const checkFocus = async control => assert(await control.evaluate(el => document.activeElement === el));
+      await checkFocus(iris);
+      if (!touch) {
+        for (const heading of await page.locator('.exhibit summary').all()) {
+          await heading.press('Space');
+          assert(await heading.evaluate(el => el.parentElement.open), 'Space must open the exhibit');
+          await heading.press('Space');
+          assert.equal(await heading.evaluate(el => el.parentElement.open), false, 'Space must close the exhibit');
+        }
+      }
+      await use('Show section');
+      const readCamera = () => window.__game.camera.eye.join(',');
+      await page.waitForFunction(() => window.__game.camera.target[1] === 1.55);
+      const sectionCamera = await page.evaluate(readCamera);
+      await use('Sensor');
+      await page.waitForFunction(() => window.__game.camera.target[0] === 1.1);
+      assert.notEqual(await page.evaluate(readCamera), sectionCamera);
+      assert.equal(await button('Close section').getAttribute('aria-pressed'), 'true', 'Sensor must move the camera without closing the section');
+      assert.equal(await button('Sensor').getAttribute('aria-pressed'), 'true');
+      await shot('section-preset');
+      await use('Side');
+      await use('Enable sound');
+      assert.equal(await button('Mute sound').getAttribute('aria-pressed'), 'true');
+      async function tune(slider, value) {
+        if (touch) {
+          await slider.scrollIntoViewIfNeeded();
+          const { x, y, width, height } = await slider.boundingBox();
+          await page.touchscreen.tap(x + 8 + (width - 16) * value / 100, y + height / 2);
+          const actual = Math.round(Number(await slider.inputValue()) * 100);
+          assert(Math.abs(actual - value) <= 2, 'touch slider did not reach its mark: ' + actual);
+        } else {
+          await slider.press('Home');
+          for (let i = 0; i < Math.floor(value / 10); i++) await slider.press('PageUp');
+          for (let i = 0; i < value % 10; i++) await slider.press('ArrowRight');
+          assert.equal(Number(await slider.inputValue()), value / 100);
+        }
+      }
+      assert(await button('Capture specimen').isDisabled());
+      await tune(iris, 67); await tune(focus, 55);
+      await button('Capture specimen').scrollIntoViewIfNeeded();
+      await page.waitForFunction(() => !document.querySelector('#actions button').disabled);
+      await shot('far-ready');
+      await use('Capture specimen');
+      assert.match(await page.locator('#status').textContent(), /Gold exposure captured/);
+      await checkFocus(button('Next specimen'));
+      await shot('far-captured');
+      await use('Next specimen');
+      await checkFocus(iris);
+      assert.match(await page.locator('#specimen').textContent(), /Near/);
+      assert(await button('Capture specimen').isDisabled(), 'far settings must not capture the near plate');
+      if (!touch) {
+        await focus.press('ArrowRight');
+        await focus.press('ArrowRight');
+        await page.waitForFunction(() => window.__game.state.optics.offset > 35 &&
+          Number(document.querySelector('#focus-help-value').textContent) === 57);
+        assert.equal(await page.locator('#offset').textContent(), '+35.3 / ±35 · Adjust');
+        await iris.fill('0.46');
+        await focus.fill('0.35');
+        await page.waitForFunction(() => Number(document.querySelector('#focus-help-value').textContent) === 35);
+        assert.equal(await page.locator('#depth').textContent(), '6.01 / ≤ 6 · Adjust');
+      }
+      await tune(iris, touch ? 88 : 80); await tune(focus, 89);
+      await button('Capture specimen').scrollIntoViewIfNeeded();
+      await page.waitForFunction(() => !document.querySelector('#actions button').disabled);
+      await shot('near-ready');
+      await use('Capture specimen');
+      await checkFocus(button('Issue certificate'));
+      await shot('near-captured');
+      if (touch) {
+        await page.evaluate(() => {
+          // Model a restored record that kept its Gold stars but lost the Gold checkpoint.
+          Arcade.complete('fast-lens', { score: 500, stars: 3 });
+        });
+      }
+      await page.evaluate(() => Arcade.onProgress((_, event) => {
+        if (event.event === 'complete') window.lastLensAward = event.payload.stars;
+      }));
+      await use('Issue certificate');
+      const medal = touch ? 'Silver' : 'Gold';
+      assert.match(await page.locator('#end-score').textContent(), new RegExp(medal + ' certificate'));
+      await checkFocus(button('Play again'));
+      assert.equal(await page.getByRole('dialog', { name: 'Bench certificate' }).isVisible(), true);
+      assert.equal(await page.locator('#exposures li').count(), 2);
+      assert.equal(await page.evaluate(() => window.lastLensAward), touch ? 2 : 3);
+      assert.equal(await page.evaluate(() => window.Arcade.state('fast-lens').stars), 3);
+      assert.equal(await page.locator('#best-certificate').textContent(), 'Best saved award: Gold');
+      await shot('certificate');
+      await use('Play again');
+      await page.waitForFunction(() => window.__game?.frame > 1);
+      await checkFocus(iris);
+      assert(await button('Capture specimen').isDisabled());
+      assert.equal(await button('Mute sound').getAttribute('aria-pressed'), 'true');
+      assert(await page.evaluate(name => window.Arcade.state('fast-lens').checkpoints.includes(name), 'bench-' + medal.toLowerCase()));
+      await shot('replay');
+    } catch (error) { errors.push(mode + ': ' + error.message); }
+    finally {
+      const video = page.video();
+      await ctx.close();
+      if (video) await video.saveAs(path.join(SHOTS, 'fast-lens-' + mode + '.webm'));
+    }
+  }
+  const landscape = await browser.newPage({ viewport: { width: 700, height: 390 }, isMobile: true, hasTouch: true });
+  try {
+    await landscape.goto(BASE + '/games/fast-lens/index.html');
+    await landscape.waitForFunction(() => window.__game?.frame > 1);
+    const stage = await landscape.locator('#stage').boundingBox();
+    const x = stage.x + stage.width / 2, y = stage.y + 150;
+    const cdp = await landscape.context().newCDPSession(landscape);
+    const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await touch('touchStart', [{ x, y }]);
+    await touch('touchMove', [{ x, y: y - 60 }]);
+    await touch('touchMove', [{ x, y: y - 130 }]);
+    await touch('touchEnd', []);
+    await landscape.waitForFunction(() => scrollY > 0, null, { timeout: 5000 });
+  } catch (error) {
+    errors.push('landscape swipe from canvas: ' + error.message);
+  } finally {
+    await landscape.close();
+  }
+  return { id: 'fast-lens-playthrough', completed: !errors.length, errors };
+}
+
 async function responsiveTest(browser, g) {
   const viewport = { width: 390, height: 844 };
   const seed = g.id === 'the-seed';
+  const comb = g.id === 'comb';
   const ctx = await browser.newContext({
     viewport, deviceScaleFactor: 2, hasTouch: true, isMobile: true,
-    recordVideo: seed && RECORD_SEED ? { dir: SHOTS, size: viewport } : undefined,
+    recordVideo: seed && RECORD_SEED || comb && RECORD_COMB ? { dir: SHOTS, size: viewport } : undefined,
   });
   const page = await ctx.newPage();
   const errors = [];
@@ -388,6 +542,7 @@ async function responsiveTest(browser, g) {
     dims = await page.evaluate(() => { const e = window.__arcadeEnv; return e ? { w: e.w, h: e.h, frames: e.frame } : null; });
     if (!dims || dims.w > 400 || dims.frames < 3) errors.push('did not draw at 390px');
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) errors.push('mobile page overflows horizontally');
+    if (g.id === 'comb') await playComb(page, true, SHOTS);
     if (g.id === 'tile-river') {
       for (const i of [0, 4, 20, 24]) {
         const tile = page.locator(`[data-tile="${i}"]`);
@@ -416,6 +571,7 @@ async function responsiveTest(browser, g) {
       }
     }
     await page.screenshot({ path: path.join(SHOTS, `${g.id}-mobile.png`) });
+    if (comb) await checkCombRecords(page, true);
     if (seed) {
       await finishSeedStory(page, true);
       await checkShortSeedViewport(page);
@@ -424,6 +580,10 @@ async function responsiveTest(browser, g) {
   await ctx.close();
   if (seed && RECORD_SEED) {
     await page.video().saveAs(path.join(SHOTS, 'seed-touch.webm'));
+    await page.video().delete();
+  }
+  if (comb && RECORD_COMB) {
+    await page.video().saveAs(path.join(SHOTS, 'comb-touch.webm'));
     await page.video().delete();
   }
   return { id: g.id, errors };
@@ -705,6 +865,11 @@ try {
   for (const g of SELECTED) mobile.push(await responsiveTest(browser, g));
   console.log('390px checks: ' + mobile.map(m => `${m.id}:${m.errors.length ? 'FAIL' : 'ok'}`).join('  '));
   for (const m of mobile) if (m.errors.length) console.log('   ' + m.id + ': ' + m.errors.join('; '));
+  if (SELECTED.some(g => g.id === 'fast-lens')) {
+    const lens = await fastLensPlaythroughTest(browser);
+    console.log('Fast Lens section presets and keyboard/touch playthroughs: ' + (lens.completed ? 'PASS' : lens.errors.join('; ')));
+    results.push(lens);
+  }
   if (SELECTED.some(g => g.id === 'tile-river')) {
     if (!mobileOnly) await riverPlaythrough(browser, false);
     await riverPlaythrough(browser, true);

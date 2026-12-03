@@ -45,11 +45,11 @@
     {
       id: 'comb', original: 11, rank: 4, tier: 'II', minutes: 90, cost: 20.14,
       title: 'Comb', subtitle: 'Honey and a glass jar',
-      logline: 'A warm page for an invented honey. A thread of honey pours into a pool. The jar turns as you scroll.',
+      logline: 'Guide a thread of honey into three jars. Fill the shelf with your harvest.',
       prompt: 'Six sections. The sections show three apiaries, a harvest table, tasting notes, sizes and a footer.',
       tech: '67.js WebGL2, honey thread, refractive glass',
-      controls: 'Press Start pouring. Move the pointer to guide the thread into the jar.',
-      goal: 'Fill the jar to the marked line.',
+      controls: 'Use Left and Right to guide the dipper. Start or pause the pour at any time.',
+      goal: 'Fill three jars. Try for a clean pour.',
       palette: { bg: '#f6ecd8', ink: '#3a2a17', accent: '#c78518', accent2: '#7a8b56' }
     },
     {
@@ -75,11 +75,11 @@
     {
       id: 'fast-lens', original: 5, rank: 7, tier: 'II', minutes: 110, cost: 27.13,
       title: 'The fast lens', subtitle: 'Seven glass elements',
-      logline: 'A 50 mm lens of an invented make. Close the aperture. Turn the focus. Cut the lens in half to see the light rays.',
+      logline: 'Test an invented 50 mm lens. Balance light and sharpness on two specimens to earn a bench certificate.',
       prompt: 'Four views of one lens. Nine iris blades. A ray fan bends at each glass surface. The rays meet at one point.',
       tech: '67.js WebGL2, optical section, Snell-law rays',
-      controls: 'Press A or S to close the iris. Press F for focus. Press X to cut the lens. Press 1 to 4 for views.',
-      goal: 'Bring the light rays inside the marked focal spot.',
+      controls: 'Use the iris and focus sliders. Tab to select a control and use arrow keys to tune; press X for the section.',
+      goal: 'Capture the far chart and the near plate with enough light and sharp detail.',
       palette: { bg: '#0e1012', ink: '#e8e4dc', accent: '#d8a14a', accent2: '#7fb0c4' }
     },
     {

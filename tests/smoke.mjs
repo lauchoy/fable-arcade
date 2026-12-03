@@ -97,7 +97,8 @@ try {
   const fasterDoc = { playerId: legacyId, updatedAt: Date.now(), games: {
     ...legacyGames, 'crystal-tumbler': { completed: true, plays: 1, stars: 3, best: 750 },
     'cork-gallery': { completed: true, plays: 1, stars: 2, best: 500 },
-    'box-fort': { completed: true, plays: 1, stars: 2, best: 700 }
+    'box-fort': { completed: true, plays: 1, stars: 2, best: 700 },
+    breakwater: { completed: true, plays: 1, stars: 2, best: 500 }
   } };
   assert.ok((await fetch(BASE + '/api/progress/' + legacyId, {
     method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fasterDoc)
@@ -105,6 +106,8 @@ try {
   const sync = waitForSync();
   await restored.evaluate(() => {
     window.Arcade.start('cork-gallery');
+    window.Arcade.start('breakwater');
+    window.Arcade.score('breakwater', 800);
     window.Arcade.complete('crystal-tumbler', { score: 750, stars: 2 });
   });
   const synced = await (await sync).json();
@@ -116,5 +119,12 @@ try {
   await restored.waitForFunction(() => window.Arcade.state('crystal-tumbler').stars === 3);
   console.log('A slower run on a stale device preserves and re-syncs the best star award.');
   console.log('An unfinished run preserves the saved clear, stars, and score together.');
+  assert.equal(synced.doc.games.breakwater.best, 800);
+  await restored.waitForFunction(() => window.Arcade.state('breakwater').completed);
+  assert.deepEqual(await restored.evaluate(() => {
+    const { completed, stars, best } = window.Arcade.state('breakwater');
+    return { completed, stars, best };
+  }), { completed: true, stars: 2, best: 800 });
+  console.log('A higher unfinished score stays in the browser after syncing without losing the saved clear.');
 } catch (e) { console.error('smoke failed', e, '\nserver log:', log); process.exitCode = 1; }
 finally { if (browser) await browser.close(); server.kill('SIGTERM'); }
