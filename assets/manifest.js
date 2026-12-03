@@ -45,11 +45,11 @@
     {
       id: 'comb', original: 11, rank: 4, tier: 'II', minutes: 90, cost: 20.14,
       title: 'Comb', subtitle: 'Honey and a glass jar',
-      logline: 'A warm page for an invented honey. A thread of honey pours into a pool. The jar turns as you scroll.',
+      logline: 'Guide a thread of honey into three jars. Fill the shelf with your harvest.',
       prompt: 'Six sections. The sections show three apiaries, a harvest table, tasting notes, sizes and a footer.',
       tech: '67.js WebGL2, honey thread, refractive glass',
-      controls: 'Press Start pouring. Move the pointer to guide the thread into the jar.',
-      goal: 'Fill the jar to the marked line.',
+      controls: 'Use Left and Right to guide the dipper. Start or pause the pour at any time.',
+      goal: 'Fill three jars. Try for a clean pour.',
       palette: { bg: '#f6ecd8', ink: '#3a2a17', accent: '#c78518', accent2: '#7a8b56' }
     },
     {
