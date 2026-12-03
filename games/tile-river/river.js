@@ -49,7 +49,12 @@ export function river(e) {
   const saveKey = persistent && 'fable-arcade.tile-river.v1.' + Arcade.player().id + '.' + seed;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let resumed = null;
-  if (persistent) {
+  if (e.params.has('r')) {
+    removeSave();
+    const url = new URL(location.href);
+    url.searchParams.delete('r');
+    history.replaceState(history.state, '', url);
+  } else if (persistent) {
     try { resumed = readRun(localStorage.getItem(saveKey), seed); } catch {}
   }
   Object.assign(s, { level: 0, moves: 0, hints: 0, sailed: false, board: startBoard(0, seed) }, resumed,
