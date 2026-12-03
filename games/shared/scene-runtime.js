@@ -128,6 +128,7 @@ export async function boot(id, setup) {
   function on(target, name, fn, options) { target.addEventListener(name, fn, options); listeners.push(() => target.removeEventListener(name, fn, options)); }
   on(window, 'keydown', e => {
     if (/INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    if (e.code === 'Space' && e.target.closest?.('button')) return;
     if (!e.repeat) pressed.add(e.code); keys.add(e.code); start();
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   });

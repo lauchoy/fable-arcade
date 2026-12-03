@@ -2,6 +2,7 @@
    ?auto=1 attract bot completes a run; then host -> API -> restore is checked.
    Run: npm run test:e2e   (requires `npx playwright install chromium`) */
 import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -256,6 +257,50 @@ async function responsiveTest(browser, g) {
   return { id: g.id, errors };
 }
 
+async function keyboardFocusTest(browser) {
+  const errors = [];
+  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  try {
+    await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
+    const tabPastCatalog = async () => {
+      await page.locator('.play-btn').last().focus();
+      await page.keyboard.press('Tab');
+      return page.evaluate(() => document.getElementById('drawer').contains(document.activeElement));
+    };
+    if (await tabPastCatalog()) errors.push('Tab focused the initially closed progress drawer');
+
+    const progress = page.locator('#progressBtn');
+    await progress.focus();
+    await page.keyboard.press('Space');
+    if (!await page.locator('#closeDrawer:focus').count()) errors.push('opening Progress did not focus Close progress');
+    await page.keyboard.press('Tab');
+    if (!await page.locator('#copyCode:focus').count()) errors.push('Tab could not reach Copy in the open progress drawer');
+    await page.keyboard.press('Escape');
+    if (!await page.locator('#progressBtn:focus').count()) errors.push('closing Progress did not restore focus to its opener');
+    if (await tabPastCatalog()) errors.push('Tab focused the progress drawer after it closed');
+
+    await page.locator('[data-play="crystal-tumbler"]').click();
+    const cabinet = page.frameLocator('#gameFrame');
+    const body = cabinet.locator('body');
+    await page.waitForFunction(() => document.getElementById('gameFrame').contentWindow.__game?.frame > 0, null, { timeout: 45000 });
+    const iceAngle = () => body.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve(window.__game.state.ice))));
+    const initialAngle = await iceAngle();
+    await cabinet.getByRole('button', { name: 'Restart', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    if (!await cabinet.locator('#sound:focus').count()) errors.push('Tab did not focus the cabinet sound button');
+    await page.keyboard.press('Space');
+    if (!await cabinet.getByRole('button', { name: 'Mute sound', exact: true }).count()) errors.push('Space did not activate the focused cabinet button');
+    const focusedAngle = await iceAngle();
+    if (focusedAngle !== initialAngle) errors.push('Space on a focused cabinet button also triggered the gameplay shortcut');
+
+    await cabinet.locator('#sound').blur();
+    await page.keyboard.press('Space');
+    if (await iceAngle() <= focusedAngle) errors.push('Space outside a cabinet button did not trigger the gameplay shortcut');
+  } catch (e) { errors.push(String(e.message || e).split('\n')[0]); }
+  await page.close();
+  return { id: 'keyboard-focus', errors, completed: !errors.length };
+}
+
 async function hostAndApiTest(browser) {
   const out = { cards: 0, iframeGame: false, hostCleared: false, sync: false, restore: false, api: false, errors: [] };
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -302,18 +347,32 @@ async function hostAndApiTest(browser) {
     out.stats = { players: stats.players, completions: stats.completions };
     const board = await (await fetch(BASE + '/api/leaderboard')).json();
     out.leaderboard = board.rows.length;
+    const groupedCode = await page.locator('#syncCode').textContent();
     await page.close();
-    // Fresh device: restore the same code from the server.
-    const ctx2 = await browser.newContext({ viewport: { width: 1200, height: 800 } });
-    const p2 = await ctx2.newPage();
-    await p2.goto(BASE + '/', { waitUntil: 'load' });
-    await p2.locator('#progressBtn').click();
-    await p2.locator('#restoreInput').fill(playerId);
-    await p2.locator('#restoreBtn').click();
-    await p2.locator('#restoreBtn').click();
-    await p2.waitForFunction(() => parseInt(document.getElementById('clearCount').textContent, 10) >= 1, null, { timeout: 15000 });
+    // Fresh devices: type both grouped formats and the compact code.
+    const restoreInputs = [
+      ['compact', playerId],
+      ['drawer-grouped', groupedCode],
+      ['lowercase hyphen-grouped', groupedCode.toLowerCase().replaceAll(' ', '-')]
+    ];
+    for (const [format, code] of restoreInputs) {
+      const ctx2 = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+      try {
+        const p2 = await ctx2.newPage();
+        await p2.goto(BASE + '/', { waitUntil: 'load' });
+        await p2.locator('#progressBtn').click();
+        const input = p2.locator('#restoreInput');
+        await input.pressSequentially(code);
+        const typedLength = (await input.inputValue()).length;
+        assert.equal(typedLength, code.length, `${format} restore input truncated from ${code.length} to ${typedLength} characters`);
+        await p2.locator('#restoreBtn').click();
+        await p2.locator('#restoreBtn').click();
+        await p2.waitForFunction(() => parseInt(document.getElementById('clearCount').textContent, 10) >= 1, null, { timeout: 15000 });
+      } finally {
+        await ctx2.close();
+      }
+    }
     out.restore = true;
-    await ctx2.close();
   } catch (e) { out.errors.push('integration: ' + String(e.message || e).split('\n')[0]); }
   await ctx.close().catch(() => {});
   return out;
@@ -349,6 +408,9 @@ try {
   console.log('390px checks: ' + mobile.map(m => `${m.id}:${m.errors.length ? 'FAIL' : 'ok'}`).join('  '));
   for (const m of mobile) if (m.errors.length) console.log('   ' + m.id + ': ' + m.errors.join('; '));
   if (!ids && !mobileOnly) {
+    const keyboard = await keyboardFocusTest(browser);
+    console.log('\nKeyboard focus: ' + (keyboard.completed ? 'PASS' : '\n- ' + keyboard.errors.join('\n- ')));
+    results.push(keyboard);
     const host = await hostAndApiTest(browser);
     console.log('\nHost + sync: ' + JSON.stringify(host, null, 2));
     if (host.errors.length) { console.log('Host problems:\n- ' + host.errors.join('\n- ')); }
