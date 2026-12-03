@@ -18,6 +18,7 @@ const GAMES = sandbox.window.ARCADE_GAMES;
 const only = process.argv.find(a => a.startsWith('--game='));
 const many = process.argv.find(a => a.startsWith('--games='));
 const hostOnly = process.argv.includes('--host-only');
+const mobileOnly = process.argv.includes('--mobile-only');
 const ids = hostOnly ? null : (many ? many.slice(8).split(',').filter(Boolean) : (only ? [only.slice(7)] : null));
 const SELECTED = hostOnly ? [] : (ids ? GAMES.filter(g => ids.includes(g.id)) : GAMES);
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -167,6 +168,43 @@ async function frozenFrameTest(browser, g) {
   return { id: g.id, frozen: ok };
 }
 
+async function checkWorldTouchLook(page, touch, id, errors) {
+  const state = () => page.evaluate(() => {
+    const { camera, state: { fired, charge } } = window.__game;
+    return { aim: camera.target.map((v, i) => v - camera.eye[i]), fired, charge };
+  });
+  const waitFrames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const dispatch = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const before = await state();
+  await dispatch('touchStart', [{ x: 150, y: 240 }]);
+  await dispatch('touchMove', [{ x: 210, y: 195 }]);
+  await waitFrames();
+  await dispatch('touchEnd', []);
+  await waitFrames();
+  const aimed = await state();
+  if (aimed.aim[0] <= before.aim[0] + 0.1 || aimed.aim[1] <= before.aim[1] + 0.1) {
+    errors.push('canvas drag did not turn and tilt the camera');
+  }
+  if (aimed.fired !== before.fired || aimed.charge !== 0) errors.push('canvas drag fired or charged a shot');
+
+  await page.waitForFunction(() => window.__game.state.cooldown === 0);
+  const pinball = id === 'under-the-glass';
+  const fire = page.getByRole('button', { name: pinball ? 'Charge' : 'Fire', exact: true });
+  if (pinball) {
+    const box = await fire.boundingBox();
+    await dispatch('touchStart', [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }]);
+    await page.waitForFunction(() => window.__game.state.charge > 0);
+    if ((await state()).fired !== aimed.fired) errors.push('Charge fired before release');
+    await dispatch('touchEnd', []);
+  } else {
+    await fire.tap();
+  }
+  await waitFrames();
+  const fired = await state();
+  if (fired.fired !== aimed.fired + 1) errors.push('Fire or Charge did not shoot exactly once');
+  if (fired.aim.some((v, i) => Math.abs(v - aimed.aim[i]) > 1e-9)) errors.push('Fire or Charge moved camera aim');
+}
+
 async function responsiveTest(browser, g) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
@@ -198,6 +236,7 @@ async function responsiveTest(browser, g) {
       await page.waitForTimeout(800);
       await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       if (!await page.evaluate(() => window.__game.state.player[2] < 2.8)) errors.push('touch forward control did not move the player');
+      await checkWorldTouchLook(page, session, g.id, errors);
       await session.detach();
     }
     await page.screenshot({ path: path.join(SHOTS, `${g.id}-mobile.png`) });
@@ -278,7 +317,7 @@ try {
   ] });
   console.log('THE THIRTEEN — browser suite\nserver up at ' + BASE + '\n');
   const batchSize = 1;
-  for (let i = 0; i < SELECTED.length; i += batchSize) {
+  for (let i = 0; !mobileOnly && i < SELECTED.length; i += batchSize) {
     const batch = SELECTED.slice(i, i + batchSize);
     const rs = await Promise.all(batch.map(g => playGame(browser, g)));
     for (const r of rs) {
@@ -289,15 +328,16 @@ try {
       if (r.errors.length) console.log('   ' + r.errors.slice(0, 4).join('\n   '));
     }
   }
-  // Deterministic ?t= freeze and 390px checks are sampled on a few builds.
-  const sample = SELECTED;
   const frozen = [];
-  for (const g of sample) frozen.push(await frozenFrameTest(browser, g));
-  console.log('\nFrozen-frame ?t= checks: ' + frozen.map(f => `${f.id}:${f.frozen ? 'exact' : 'moving'}`).join('  '));
+  if (!mobileOnly) {
+    for (const g of SELECTED) frozen.push(await frozenFrameTest(browser, g));
+    console.log('\nFrozen-frame ?t= checks: ' + frozen.map(f => `${f.id}:${f.frozen ? 'exact' : 'moving'}`).join('  '));
+  }
   const mobile = [];
-  for (const g of sample) mobile.push(await responsiveTest(browser, g));
+  for (const g of SELECTED) mobile.push(await responsiveTest(browser, g));
   console.log('390px checks: ' + mobile.map(m => `${m.id}:${m.errors.length ? 'FAIL' : 'ok'}`).join('  '));
-  if (!ids) {
+  for (const m of mobile) if (m.errors.length) console.log('   ' + m.id + ': ' + m.errors.join('; '));
+  if (!ids && !mobileOnly) {
     const host = await hostAndApiTest(browser);
     console.log('\nHost + sync: ' + JSON.stringify(host, null, 2));
     if (host.errors.length) { console.log('Host problems:\n- ' + host.errors.join('\n- ')); }
@@ -305,9 +345,11 @@ try {
   }
   const failed = results.filter(r => !r.completed || r.errors.length);
   fs.writeFileSync(path.join(SHOTS, 'report.json'), JSON.stringify({ results, frozen, mobile }, null, 2));
-  console.log(`\n${results.length - failed.length}/${results.length} checks passed. Screenshots: ${SHOTS}`);
+  if (results.length) console.log(`\n${results.length - failed.length}/${results.length} game and host checks passed.`);
+  console.log('Screenshots: ' + SHOTS);
   if (failed.length || frozen.some(f => !f.frozen) || mobile.some(m => m.errors.length)) {
-    console.log('Failed: ' + failed.map(f => f.id).join(', ')); process.exitCode = 1;
+    const failedIds = new Set([...failed.map(f => f.id), ...frozen.filter(f => !f.frozen).map(f => f.id), ...mobile.filter(m => m.errors.length).map(m => m.id)]);
+    console.log('Failed: ' + [...failedIds].join(', ')); process.exitCode = 1;
   }
 } catch (e) {
   console.error('suite error', e);

@@ -105,7 +105,7 @@ export async function boot(id, setup) {
     panel(html) { document.querySelector('#details').innerHTML = html; },
     sound(freq = 280) { Arcade.sound.tone({ freq, dur: 0.09, gain: 0.08 }); },
   };
-  let disposed = false, raf = 0, last = null, slow = 0;
+  let disposed = false, raf = 0, last = null, slow = 0, lookTouch = null;
   function flush() {
     if (!pending.size) return;
     const ops = [...pending.values()]; pending.clear();
@@ -122,6 +122,8 @@ export async function boot(id, setup) {
     pointer.nx = e.clientX / env.w * 2 - 1; pointer.ny = 1 - e.clientY / env.h * 2;
   }
   function start() { env.started = true; env.attract = env.auto; env.interactionCount++; }
+  const isLookTouch = e => env.touchLook && e.pointerType === 'touch';
+  function releaseLookTouch(e) { if (lookTouch?.id === e.pointerId) lookTouch = null; }
   const listeners = [];
   function on(target, name, fn, options) { target.addEventListener(name, fn, options); listeners.push(() => target.removeEventListener(name, fn, options)); }
   on(window, 'keydown', e => {
@@ -130,14 +132,30 @@ export async function boot(id, setup) {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   });
   on(window, 'keyup', e => keys.delete(e.code));
-  on(window, 'blur', () => { keys.clear(); pointer.down = false; pointer.right = false; });
-  on(canvas, 'pointermove', position);
+  on(window, 'blur', () => { keys.clear(); pointer.down = false; pointer.right = false; lookTouch = null; });
+  on(canvas, 'pointermove', e => {
+    if (!isLookTouch(e)) { position(e); return; }
+    if (lookTouch?.id !== e.pointerId) return;
+    env.touchLook(e.clientX - lookTouch.x, e.clientY - lookTouch.y);
+    lookTouch.x = e.clientX; lookTouch.y = e.clientY;
+  });
   on(canvas, 'pointerdown', e => {
-    position(e); start(); pointer.down = e.button === 0; pointer.right = e.button === 2;
-    pointer.clicks.push({ x: e.clientX, y: e.clientY, button: e.button });
+    if (isLookTouch(e)) {
+      if (lookTouch) return;
+      lookTouch = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    } else {
+      position(e); pointer.down = e.button === 0; pointer.right = e.button === 2;
+      pointer.clicks.push({ x: e.clientX, y: e.clientY, button: e.button });
+    }
+    start();
     try { canvas.setPointerCapture(e.pointerId); } catch {}
   });
-  on(canvas, 'pointerup', e => { position(e); pointer.down = false; pointer.right = false; });
+  on(canvas, 'pointerup', e => {
+    if (isLookTouch(e)) { releaseLookTouch(e); return; }
+    position(e); pointer.down = false; pointer.right = false;
+  });
+  on(canvas, 'pointercancel', releaseLookTouch);
+  on(canvas, 'lostpointercapture', releaseLookTouch);
   on(canvas, 'contextmenu', e => e.preventDefault());
   on(canvas, 'wheel', e => { e.preventDefault(); start(); env.wheel?.(e.deltaY); }, { passive: false });
   on(window, 'resize', resize);
