@@ -448,6 +448,24 @@ async function fastLensPlaythroughTest(browser) {
       if (video) await video.saveAs(path.join(SHOTS, 'fast-lens-' + mode + '.webm'));
     }
   }
+  const landscape = await browser.newPage({ viewport: { width: 700, height: 390 }, isMobile: true, hasTouch: true });
+  try {
+    await landscape.goto(BASE + '/games/fast-lens/index.html');
+    await landscape.waitForFunction(() => window.__game?.frame > 1);
+    const stage = await landscape.locator('#stage').boundingBox();
+    const x = stage.x + stage.width / 2, y = stage.y + 150;
+    const cdp = await landscape.context().newCDPSession(landscape);
+    const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await touch('touchStart', [{ x, y }]);
+    await touch('touchMove', [{ x, y: y - 60 }]);
+    await touch('touchMove', [{ x, y: y - 130 }]);
+    await touch('touchEnd', []);
+    await landscape.waitForFunction(() => scrollY > 0, null, { timeout: 5000 });
+  } catch (error) {
+    errors.push('landscape swipe from canvas: ' + error.message);
+  } finally {
+    await landscape.close();
+  }
   return { id: 'fast-lens-playthrough', completed: !errors.length, errors };
 }
 
