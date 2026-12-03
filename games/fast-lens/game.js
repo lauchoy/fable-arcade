@@ -192,6 +192,11 @@ function setup(e) {
     e.set('detector', { translation: [(FILM_Z - 0.5) * 2.2, 1.4, 0] });
   }
   e.canvas.addEventListener('pointercancel', () => { e.pointer.down = false; });
+  document.querySelectorAll('.exhibit summary').forEach(summary => {
+    summary.addEventListener('keydown', event => {
+      if (event.code === 'Space') event.stopPropagation();
+    });
+  });
   showView(); showTargets(); showCaptures(); updateReadout(); showStability(); updateGeometry();
   e.update = dt => {
     if (!e.done) {

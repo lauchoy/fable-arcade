@@ -368,6 +368,14 @@ async function fastLensPlaythroughTest(browser) {
       const focus = page.getByRole('slider', { name: 'Focus position', exact: true });
       const checkFocus = async control => assert(await control.evaluate(el => document.activeElement === el));
       await checkFocus(iris);
+      if (!touch) {
+        for (const heading of await page.locator('.exhibit summary').all()) {
+          await heading.press('Space');
+          assert(await heading.evaluate(el => el.parentElement.open), 'Space must open the exhibit');
+          await heading.press('Space');
+          assert.equal(await heading.evaluate(el => el.parentElement.open), false, 'Space must close the exhibit');
+        }
+      }
       await use('Show section');
       const readCamera = () => window.__game.camera.eye.join(',');
       await page.waitForFunction(() => window.__game.camera.target[1] === 1.55);
