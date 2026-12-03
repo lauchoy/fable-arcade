@@ -295,7 +295,7 @@ function setup(e) {
     stops(button);
   }
   ui.fire.addEventListener('pointerdown', event => {
-    if (trigger !== null) return;
+    if (event.button !== 0 || trigger !== null) return;
     capture(event);
     trigger = event.pointerId; tapFire = true;
   });

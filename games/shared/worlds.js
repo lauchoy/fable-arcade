@@ -57,9 +57,26 @@ export function world(e) {
     const release = () => e.keys.delete(key); b.onpointerup = release; b.onpointercancel = release; pad.append(b);
   }
   document.body.append(pad);
+  let firePointer = null, fireRequested = false;
   const fireButton = document.createElement('button'); fireButton.className = 'touch-fire active'; fireButton.textContent = pin ? 'Charge' : 'Fire';
-  fireButton.onpointerdown = event => { event.preventDefault(); e.started = true; s.touchFire = true; fireButton.setPointerCapture(event.pointerId); };
-  fireButton.onpointerup = fireButton.onpointercancel = () => { s.touchFire = false; };
+  fireButton.onpointerdown = event => {
+    if (event.button !== 0 || firePointer !== null) return;
+    event.preventDefault();
+    firePointer = event.pointerId;
+    e.started = true;
+    if (!pin) fireRequested = true;
+    fireButton.setPointerCapture(event.pointerId);
+  };
+  fireButton.onpointerup = event => {
+    if (event.pointerId !== firePointer) return;
+    firePointer = null;
+    if (pin) fireRequested = true;
+  };
+  fireButton.onpointercancel = fireButton.onlostpointercapture = event => {
+    if (event.pointerId !== firePointer) return;
+    firePointer = null;
+    if (pin && !e.pointer.down && !s.wasDown) s.charge = 0;
+  };
   document.body.append(fireButton);
   e.button('Reload', () => reload());
   if (war) {
@@ -69,7 +86,10 @@ export function world(e) {
   e.panel('<p>' + (pin ? 'Hold to charge. Release to fire. Drop each bank of targets. Walk through the lit rings.'
     : war ? 'Clear each point. Hold the ring. Use the launcher at B. Use smoke at C.'
     : 'Hit each box bot three times. Follow the rings to the biscuit tin.') + '</p>');
-  e.hint('Press W A S D to move. Use arrow keys or right-drag to look. Click for pointer lock. Press Escape to release it.');
+  const desktopHint = 'Press W A S D to move. Use arrow keys or right-drag to look. Click for pointer lock. Press Escape to release it.';
+  const touchHint = 'Drag the scene to look. ' + (pin ? 'Hold Charge, then release to fire.' : 'Tap Fire to shoot.');
+  e.hint(matchMedia('(pointer:coarse)').matches ? touchHint
+    : desktopHint + (matchMedia('(any-pointer:coarse)').matches ? ' ' + touchHint : ''));
   const stateNames = ['start', 'area1', 'area2', 'area3', 'a', 'b', 'c', 'gate', 'tunnel', 'tower'];
   const named = e.params.get('state');
   const initialArea = named === 'area2' || named === 'b' || named === 'tunnel' ? 1 : named === 'area3' || named === 'c' || named === 'tower' ? 2 : 0;
@@ -92,6 +112,10 @@ export function world(e) {
     s.bullets.push({ p: [s.player[0], s.player[1] + 1.15, s.player[2]], v: d.map(x => x * speed), age: 0, enemy: false, rocket: war && s.equipped, bounces: 0 });
     e.sound(pin ? 310 : war ? 90 : 240); Arcade.sound.noise({ dur: war ? 0.13 : 0.05, freq: war ? 1200 : 2600, gain: 0.09 });
   }
+  function look(dx, dy) {
+    s.yaw += dx * 0.003; s.pitch = clamp(s.pitch - dy * 0.003, -0.7, 0.7);
+  }
+  e.touchLook = (dx, dy) => { if (!e.auto && !e.done) look(dx, dy); };
   function aimAt(p) {
     const dx = p[0] - s.player[0], dz = p[2] - s.player[2];
     s.yaw = Math.atan2(dx, -dz);
@@ -151,7 +175,7 @@ export function world(e) {
       let turn = (e.keys.has('ArrowRight') ? 1 : 0) - (e.keys.has('ArrowLeft') ? 1 : 0);
       s.yaw += turn * dt * 1.7;
       if (e.pointer.right || document.pointerLockElement === e.canvas || (e.params.has('drag') && e.pointer.down)) {
-        s.yaw += e.pointer.dx * 0.003; s.pitch = clamp(s.pitch - e.pointer.dy * 0.003, -0.7, 0.7);
+        look(e.pointer.dx, e.pointer.dy);
       }
       const f = (e.keys.has('KeyW') ? 1 : 0) - (e.keys.has('KeyS') ? 1 : 0), right = (e.keys.has('KeyD') ? 1 : 0) - (e.keys.has('KeyA') ? 1 : 0);
       const speed = e.keys.has('ShiftLeft') ? 6.5 : e.keys.has('KeyC') ? 1.7 : 3.8, divisor = Math.max(1, Math.hypot(f, right));
@@ -159,10 +183,13 @@ export function world(e) {
       const vz = (-Math.cos(s.yaw) * f + Math.sin(s.yaw) * right) * speed / divisor;
       s.vx = mix(s.vx, vx, Math.min(1, dt * 12)); s.vz = mix(s.vz, vz, Math.min(1, dt * 12));
       s.player = moveCircle(s.player, s.vx * dt, s.vz * dt, solids);
-      const down = e.pointer.down || s.touchFire;
-      if (pin) { if (down) s.charge = Math.min(1, s.charge + dt); if (!down && s.wasDown) { fire(s.charge); s.charge = 0; } }
-      else if (down || e.pressed.has('Space')) fire();
-      s.wasDown = down;
+      const down = e.pointer.down || firePointer !== null;
+      if (pin) {
+        if (down) s.charge = Math.min(1, s.charge + dt);
+        else if (s.wasDown || fireRequested) { fire(s.charge); s.charge = 0; }
+        s.wasDown = e.pointer.down;
+      } else if (down || fireRequested || e.pressed.has('Space')) fire();
+      fireRequested = false;
       if (e.pointer.clicks.some(c => c.button === 0) && !matchMedia('(pointer:coarse)').matches && document.pointerLockElement !== e.canvas) {
         e.canvas.requestPointerLock?.()?.catch?.(() => {});
       }
