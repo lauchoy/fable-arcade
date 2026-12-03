@@ -370,10 +370,14 @@ function range(e) {
     signal.dataset.tone = tone;
     gate.hidden = !bumper;
     if (bumper) {
-      const eta = (preview?.distance || 7.65) / (preview?.speed || 22);
-      const ready = open && open > eta;
-      text(gate, ready ? 'OPEN · Release now' : open ? 'CLOSING · Wait' : 'CLOSED · Opens in ' + (BUMPER_CYCLE - s.time % BUMPER_CYCLE).toFixed(1) + 's');
-      gate.classList.toggle('open', !!ready);
+      const reachesBumper = preview?.hit?.id === 'bumper';
+      const ready = reachesBumper && preview.result === 'drop' && open > 0;
+      text(gate, !open ? 'CLOSED · Opens in ' + (BUMPER_CYCLE - s.time % BUMPER_CYCLE).toFixed(1) + 's'
+        : showShot ? 'OPEN · Ball in play'
+          : !reachesBumper ? 'OPEN · Check aim and power'
+            : !ready ? 'CLOSING · Wait'
+              : chargeOwner === null ? 'OPEN · Hold to charge' : 'OPEN · Release now');
+      gate.classList.toggle('open', ready);
     }
     const percent = Math.round(s.charge * 100);
     meter.value = percent;
