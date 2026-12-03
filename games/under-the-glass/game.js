@@ -85,7 +85,8 @@ function range(e) {
   const photoName = Object.hasOwn(photoAliases, view) ? photoAliases[view] : view;
   const photo = Object.hasOwn(photoViews, photoName) ? photoViews[photoName] : null;
   const preview = e.frozen || namedArea >= 0 || !!photo;
-  const savesCheckpoint = !e.auto && !preview;
+  e.recordProgress = !preview;
+  const savesCheckpoint = !e.auto && e.recordProgress;
   if (e.params.has('r') && savesCheckpoint) {
     store(key, null);
     const url = new URL(location.href);
@@ -264,14 +265,14 @@ function range(e) {
   function checkpoint() {
     const next = s.area + 1;
     e.score = scoreFor(next);
-    if (samePlayer()) Arcade.mark(e.id, 'area-' + s.area);
+    if (e.recordProgress && samePlayer()) Arcade.mark(e.id, 'area-' + s.area);
     cancelInput();
     if (next === STATIONS.length) {
       e.done = true;
       s.phase = 'clear';
       e.score = finalScore(next, s.drains);
       if (savesCheckpoint && samePlayer() && stored(key) === snapshot) store(key, null);
-      if (samePlayer()) Arcade.complete(e.id, { score: e.score, stars: starsFor(s.drains), seconds: Math.round(s.seconds) });
+      if (e.recordProgress && samePlayer()) Arcade.complete(e.id, { score: e.score, stars: starsFor(s.drains), seconds: Math.round(s.seconds) });
       Arcade.sound.chord([440, 554, 659], 0.45, 0.09);
       result(true);
       return;

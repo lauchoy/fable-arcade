@@ -40,7 +40,7 @@ export async function boot(id, setup) {
   const env = {
     id, entry, recipe, scene, renderer, canvas, nodes, base, params, keys, pressed, pointer,
     w: innerWidth, h: innerHeight, frame: 0, fps: 60, dt: 0, t: 0, started: false,
-    auto: params.get('auto') === '1', attract: true, frozen: params.has('t'),
+    auto: params.get('auto') === '1', attract: true, frozen: params.has('t'), recordProgress: !params.has('t'),
     seed: Number(params.get('seed') || 2026), done: false, score: 0,
     camera: structuredClone(recipe.camera), state: {}, elapsed: 0, interactionCount: 0,
     set(nodeId, fields) {
@@ -75,7 +75,7 @@ export async function boot(id, setup) {
         .sort((a, b) => Math.hypot(a.p.x - click.x, a.p.y - click.y) - Math.hypot(b.p.x - click.x, b.p.y - click.y))[0]?.i ?? -1;
     },
     mark(key, value = 100) {
-      if (env.done || env.frozen) return;
+      if (env.done || env.frozen || !env.recordProgress) return;
       if (!env.state.marks) env.state.marks = [];
       if (env.state.marks.includes(key)) return;
       env.state.marks.push(key); env.score += value;
@@ -83,7 +83,7 @@ export async function boot(id, setup) {
       Arcade.sound.tone({ freq: 440 + env.state.marks.length * 65, dur: 0.12, gain: 0.06 });
     },
     finish() {
-      if (env.done || env.frozen) return;
+      if (env.done || env.frozen || !env.recordProgress) return;
       env.done = true;
       const seconds = Math.round(env.elapsed);
       const target = THREE_STAR_SECONDS[entry.tier];
@@ -177,7 +177,7 @@ export async function boot(id, setup) {
   document.querySelector('#restart').onclick = () => location.reload();
   await setup(env);
   flush(); resize();
-  if (!env.frozen) Arcade.start(id);
+  if (env.recordProgress) Arcade.start(id);
   window.__arcadeEnv = env;
   window.__game = env;
   function frame(now) {

@@ -157,6 +157,18 @@ export async function checkPinballVariants(page, url) {
   } finally {
     await page.keyboard.up('Space');
   }
+  await page.waitForFunction(() => !window.__game.state.shot && !window.__game.state.cooldown);
+  await page.keyboard.down('Space');
+  try {
+    await page.waitForFunction(() => document.querySelector('#bumper-state').textContent === 'OPEN · Release now'
+      && window.__game.state.time % 4 < 0.92);
+  } finally {
+    await page.keyboard.up('Space');
+  }
+  await page.locator('#walk-ring').click();
+  await page.getByRole('dialog', { name: 'Table cleared' }).waitFor();
+  assert.equal(await page.evaluate(() => Arcade.state('under-the-glass')), null,
+    'a preview clear does not record a play, checkpoint, score, stars or completion');
   await open('?state=area2');
   assert.equal(await page.evaluate(() => window.__game.state.area), 1);
   for (const [view, fov] of [['wide', 55], ['vehicle', 45], ['soldier', 40]]) {
