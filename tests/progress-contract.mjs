@@ -85,8 +85,6 @@ try {
   created = true;
   databaseUrl.pathname = '/' + name;
   db = createPool(databaseUrl.href);
-  await db.query(await readFile(new URL('../migrations/001_progress.sql', import.meta.url), 'utf8'));
-
   child = spawn(process.execPath, ['server/server.mjs'], {
     env: { ...process.env, PORT: '0', DATA_DIR: dataDir, HOST: '127.0.0.1' },
     stdio: ['ignore', 'pipe', 'inherit']
@@ -114,6 +112,14 @@ try {
   }).listen(0, '127.0.0.1');
   await once(pgServer, 'listening');
   const api = client('http://127.0.0.1:' + pgServer.address().port);
+  const unavailable = { ok: false, error: 'server error' };
+  for (const route of ['health', 'stats', 'leaderboard', 'leaderboard/delphi', 'progress/' + id]) {
+    assert.deepEqual(await api(route, { status: 503 }), unavailable);
+  }
+  assert.deepEqual(await put(api, id, baseline, 503), unavailable);
+  console.log('Unmigrated Postgres: health, stats, both leaderboards, and valid progress GET/PUT return 503 server error (no-store).');
+
+  await db.query(await readFile(new URL('../migrations/001_progress.sql', import.meta.url), 'utf8'));
   await checkContract(api, publicCache);
   console.log('Postgres Vercel handler: same contract, CDN cache on public reads only.');
 

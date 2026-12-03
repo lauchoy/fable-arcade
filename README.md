@@ -94,6 +94,26 @@ Stats and leaderboards can use the CDN cache; individual progress responses neve
 `npm run build:static` without `--sync` still builds a standalone site that does not call the API.
 The Node/SQLite server still supports synced progress when run separately. Vercel's ephemeral filesystem cannot hold its database.
 
+#### Production progress schema
+
+Before deploying the synced build to Production for the first time, get approval to apply the schema.
+From the repository root with dependencies installed and the Vercel CLI signed in to the `lauchoys-projects` team, run:
+
+```sh
+migration_script="$PWD/scripts/migrate.mjs"
+migration_dir="$(mktemp -d)" && (
+  unset DATABASE_URL
+  vercel --cwd "$migration_dir" --scope lauchoys-projects env run --project fable-arcade -e production -- \
+    env VERCEL_ENV=production node "$migration_script" --confirm-production
+)
+```
+
+The empty working directory and unset local `DATABASE_URL` keep local values from overriding the Vercel value.
+This command uses the same pooled `DATABASE_URL` as the API and does not save it to an env file.
+Wait for `Production progress migration applied.` before deploying.
+The migration only creates missing tables and indexes under a transaction lock, so it can run before the deploy and is safe to rerun.
+Without the schema, progress, stats and leaderboard requests return 503. The catalog keeps saves on this device and hides cloud restore and top scores until sync is available.
+
 To migrate existing progress, stop writes to SQLite before the final import and point `DATABASE_URL` at the migrated Postgres database:
 
 ```sh

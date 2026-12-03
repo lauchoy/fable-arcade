@@ -27,10 +27,23 @@ export async function migratePreview(env = process.env, migrate = applyMigration
   console.log('Preview progress migration applied.');
 }
 
+export async function migrateProduction(args, env = process.env, migrate = applyMigration) {
+  if (args.length !== 1 || args[0] !== '--confirm-production' || env.VERCEL_ENV !== 'production') {
+    throw new Error('Production migration requires --confirm-production and VERCEL_ENV=production.');
+  }
+  if (!env.DATABASE_URL) throw new Error('Production migration requires DATABASE_URL.');
+  await migrate(env.DATABASE_URL);
+  console.log('Production progress migration applied.');
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  try { await migratePreview(); }
-  catch {
-    console.error('Preview progress migration failed. Check the Preview database connection and schema permissions.');
+  const args = process.argv.slice(2);
+  const target = args.length ? 'Production' : 'Preview';
+  try {
+    if (args.length) await migrateProduction(args);
+    else await migratePreview();
+  } catch {
+    console.error(target + ' progress migration failed. Check the environment, confirmation, database connection and schema permissions.');
     process.exitCode = 1;
   }
 }
