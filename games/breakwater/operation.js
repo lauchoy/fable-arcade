@@ -40,7 +40,7 @@ export function enterPoint(s, area, low = false) {
     area, captures: area, player: [0, 0, POINTS[area].start], yaw: 0, pitch: 0,
     health: low ? 18 : 100, ammo: low ? 1 : MAGAZINE, reload: 0, cooldown: 0, hurt: 0,
     capture: 0, vehicleHp: area < 2 ? 2 : 0, launcher: area === 2, equipped: false,
-    smoke: 0, squad: 0, threats: 0, tracers: [], wasDown: false, time: 0,
+    smoke: 0, squad: 0, threats: 0, tracers: [], time: 0,
   });
   for (const enemy of s.enemies) {
     enemy.hp = enemy.area < area ? 0 : 2;

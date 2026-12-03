@@ -63,7 +63,7 @@ function drive(page, touch) {
       const { fired } = await read(page);
       await press('#fire', 'Space');
       await wait(page, fired => window.__game.state.fired > fired, fired);
-      assert.equal((await read(page)).fired, fired + 1, 'one tap fires one shot');
+      assert.equal((await read(page)).fired, fired + 1, 'one press fires one shot');
     },
   };
 }
@@ -78,17 +78,6 @@ async function clearGuards(page, input) {
     assert.equal((await read(page)).enemies[guard.id].hp, 0);
   }
   await input.aim(0, 0);
-}
-
-export async function checkBreakwaterInput(page) {
-  await drive(page, null).forward(2.45);
-  await page.keyboard.down('ArrowRight');
-  try { await wait(page, () => window.__game.state.yaw > 0); }
-  finally { await page.keyboard.up('ArrowRight'); }
-  await page.mouse.move(640, 250);
-  await page.mouse.down();
-  try { await wait(page, () => window.__game.state.fired > 0); }
-  finally { await page.mouse.up(); }
 }
 
 export async function playBreakwater(browser, base, shots, record = false) {

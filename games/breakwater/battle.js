@@ -277,7 +277,7 @@ export function battle(e, presentation, start, lifecycle) {
       look(event.movementX, event.movementY, 0.003);
     }
   });
-  presentation.controls({ launcher, smoke, reload, fire });
+  presentation.controls({ launcher, smoke, reload });
 
   e.update = dt => {
     const crouch = e.keys.has('KeyC');
@@ -302,9 +302,10 @@ export function battle(e, presentation, start, lifecycle) {
         s.vx = (Math.sin(s.yaw) * forward + Math.cos(s.yaw) * strafe) * speed;
         s.vz = (-Math.cos(s.yaw) * forward + Math.sin(s.yaw) * strafe) * speed;
         move(s.vx, s.vz, dt);
-        const down = e.pointer.down || held('Fire'), tapped = presentation.takeShot();
-        if (down || tapped || e.pressed.has('Space')) fire(crouch);
-        s.wasDown = Boolean(down);
+        if (presentation.shotPending() && !s.cooldown && (s.equipped || !s.reload)) {
+          if (s.equipped || s.ammo) presentation.takeShot();
+          fire(crouch);
+        } else if (e.pointer.down || e.pressed.has('Space')) fire(crouch);
         if (!matchMedia('(any-pointer: coarse)').matches && e.pointer.clicks.some(click => click.button === 0)
           && document.pointerLockElement !== e.canvas) e.canvas.requestPointerLock?.()?.catch?.(() => {});
       }

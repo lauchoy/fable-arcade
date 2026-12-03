@@ -27,16 +27,17 @@ export function hud(e, restart) {
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const touch = matchMedia('(any-pointer: coarse)');
   const active = new Map();
-  let pendingShot = false, feedbackUntil = 0;
+  const pendingShots = [];
+  let feedbackUntil = 0;
   const focusStage = () => stage.focus({ preventScroll: true });
   const clearInputs = () => {
-    active.clear(); pendingShot = false; e.keys.clear(); e.pointer.down = false; e.pointer.right = false;
+    active.clear(); pendingShots.length = 0; e.keys.clear(); e.pointer.down = false; e.pointer.right = false;
   };
   const paused = () => guide.open || retry.open;
 
   function instructions() {
     e.hint(touch.matches
-      ? 'Hold the directional pad to move. Drag across the harbour to look, and use Fire to shoot.'
+      ? 'Hold the directional pad to move. Drag across the harbour to look. Tap Fire once per shot.'
       : 'WASD to move, Shift to sprint, C to crouch. Use arrow keys or right-drag to look. Click to aim and fire or press Space to fire. Escape releases the mouse.');
   }
   instructions();
@@ -78,20 +79,13 @@ export function hud(e, restart) {
       evt.preventDefault();
       e.started = true;
       active.set(evt.pointerId, key);
-      if (key === 'Fire') pendingShot = true;
       button.setPointerCapture(evt.pointerId);
     });
     for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       button.addEventListener(name, evt => {
-        if (name === 'pointercancel' && active.get(evt.pointerId) === 'Fire') pendingShot = false;
         active.delete(evt.pointerId);
       });
     }
-    button.onclick = evt => {
-      if (evt.detail === 0 && key === 'Fire' && !e.done && !paused()) {
-        e.started = true; pendingShot = true;
-      }
-    };
   }
   for (const [key, name, symbol] of [
     ['KeyW', 'forward', '↑'], ['KeyA', 'left', '←'], ['KeyS', 'back', '↓'], ['KeyD', 'right', '→'],
@@ -101,7 +95,20 @@ export function hud(e, restart) {
     bindHold(button, key);
     byId('movement').append(button);
   }
-  bindHold(byId('fire'), 'Fire');
+  const fire = byId('fire');
+  function queueShot(pointerId) {
+    if (e.done || e.frozen || paused()) return;
+    e.started = true;
+    pendingShots.push(pointerId);
+  }
+  fire.addEventListener('pointerdown', event => {
+    if (event.button === 0) queueShot(event.pointerId);
+  });
+  fire.addEventListener('pointercancel', event => {
+    const index = pendingShots.lastIndexOf(event.pointerId);
+    if (index !== -1) pendingShots.splice(index, 1);
+  });
+  fire.onclick = event => { if (event.detail === 0) queueShot(null); };
 
   function placement(node, point) {
     if (!point || point.z <= 0.4 || point.x <= 24 || point.x >= e.w - 24 || point.y <= 0 || point.y >= e.h - 76) {
@@ -170,7 +177,8 @@ export function hud(e, restart) {
   return {
     reduced: reduceMotion, paused, clearInputs, say, draw,
     held: key => [...active.values()].includes(key),
-    takeShot() { const shot = pendingShot; pendingShot = false; return shot; },
+    shotPending: () => pendingShots.length > 0,
+    takeShot: () => pendingShots.shift(),
     tone(freq) { if (Number(volume.value)) Arcade.sound.tone({ freq, dur: 0.09, gain: Number(volume.value) * 0.0009 }); },
     controls(actions) {
       for (const [button, action] of [[launcher, actions.launcher], [smoke, actions.smoke], [reload, actions.reload]]) {
