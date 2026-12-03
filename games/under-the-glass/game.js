@@ -75,18 +75,20 @@ function configureField(e) {
     { expectedRevision: e.scene.revision });
 }
 
-function range(e) {
-  const playerId = Arcade.player().id;
-  const key = 'fable-arcade.pinball.checkpoint.' + playerId;
-  const named = e.params.get('state');
+function previewSettings(params) {
+  const named = params.get('state');
   const namedArea = ['start area1 a gate', 'area2 b tunnel', 'area3 c tower']
     .findIndex(names => names.split(' ').includes(named));
-  const view = e.params.get('view');
+  const view = params.get('view');
   const photoName = Object.hasOwn(photoAliases, view) ? photoAliases[view] : view;
   const photo = Object.hasOwn(photoViews, photoName) ? photoViews[photoName] : null;
-  const preview = e.frozen || namedArea >= 0 || !!photo;
-  e.recordProgress = !preview;
-  const savesCheckpoint = !e.auto && e.recordProgress;
+  return { namedArea, photo, recordProgress: !params.has('t') && namedArea < 0 && !photo };
+}
+
+function range(e, { namedArea, photo, recordProgress }) {
+  const playerId = Arcade.player().id;
+  const key = 'fable-arcade.pinball.checkpoint.' + playerId;
+  const savesCheckpoint = !e.auto && recordProgress;
   if (e.params.has('r') && savesCheckpoint) {
     store(key, null);
     const url = new URL(location.href);
@@ -265,14 +267,14 @@ function range(e) {
   function checkpoint() {
     const next = s.area + 1;
     e.score = scoreFor(next);
-    if (e.recordProgress && samePlayer()) Arcade.mark(e.id, 'area-' + s.area);
+    if (recordProgress && samePlayer()) Arcade.mark(e.id, 'area-' + s.area);
     cancelInput();
     if (next === STATIONS.length) {
       e.done = true;
       s.phase = 'clear';
       e.score = finalScore(next, s.drains);
       if (savesCheckpoint && samePlayer() && stored(key) === snapshot) store(key, null);
-      if (e.recordProgress && samePlayer()) Arcade.complete(e.id, { score: e.score, stars: starsFor(s.drains), seconds: Math.round(s.seconds) });
+      if (recordProgress && samePlayer()) Arcade.complete(e.id, { score: e.score, stars: starsFor(s.drains), seconds: Math.round(s.seconds) });
       Arcade.sound.chord([440, 554, 659], 0.45, 0.09);
       result(true);
       return;
@@ -419,7 +421,8 @@ function range(e) {
   };
 }
 
-boot('under-the-glass', range).then(e => {
+const preview = previewSettings(new URLSearchParams(location.search));
+boot('under-the-glass', e => range(e, preview), { recordStart: preview.recordProgress }).then(e => {
   $('loading').hidden = true;
   if (!e.auto && !e.frozen) e.canvas.focus();
 }).catch(error => {

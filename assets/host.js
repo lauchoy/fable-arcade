@@ -5,6 +5,8 @@
   var G = window.ARCADE_GAMES, BY = window.ARCADE_BY_ID, TIERS = window.ARCADE_TIERS, A = window.Arcade;
   var KEY = A.PROGRESS_KEY;
   var localOnly = document.documentElement.dataset.progressMode === 'local';
+  var syncAvailable = false;
+  var syncPending = false;
   function $(id) { return document.getElementById(id); }
   function pad(n) { return String(n).padStart(2, '0'); }
   function fmt(n) { return Number(n || 0).toLocaleString('en-US'); }
@@ -148,7 +150,8 @@
     renderDrawer(summary());
     els.drawer.inert = false; els.drawer.classList.add('open'); els.drawer.setAttribute('aria-hidden', 'false'); els.scrim.hidden = false;
     $('closeDrawer').focus({ preventScroll: true });
-    if (!localOnly) fetchLeaderboard();
+    if (syncAvailable) fetchLeaderboard();
+    else if (!localOnly) bootstrapSync();
   }
   function closeDrawer() {
     if (state.drawerOpener && els.drawer.contains(document.activeElement)) state.drawerOpener.focus({ preventScroll: true });
@@ -188,6 +191,24 @@
     els.sync.className = 'sync ' + cls;
     els.syncText.textContent = text;
   }
+  function showLocalProgress() {
+    syncAvailable = false;
+    setSync('local', 'Saved on this device');
+    els.globalStats.textContent = 'This browser keeps your progress';
+    els.footPlayers.textContent = 'Progress on this device';
+    ['playerBtn', 'syncExplanation', 'syncFooter', 'syncProgress'].forEach(function (id) { $(id).hidden = true; });
+    $('localProgressNote').hidden = false;
+  }
+  function showSyncedProgress() {
+    if (!syncAvailable) {
+      syncAvailable = true;
+      ['playerBtn', 'syncExplanation', 'syncFooter', 'syncProgress'].forEach(function (id) { $(id).hidden = false; });
+      $('localProgressNote').hidden = true;
+      fetchStats();
+      if (els.drawer.classList.contains('open')) fetchLeaderboard();
+    }
+    setSync('synced', 'Synced');
+  }
   function scheduleSync(ms) {
     if (localOnly) return;
     state.dirty = true;
@@ -206,40 +227,36 @@
       body: JSON.stringify(d), keepalive: true
     }).then(function (res) { if (!res.ok) throw new Error('sync ' + res.status); return res.json(); })
       .then(function (out) {
-        setSync('synced', 'Synced');
+        if (!out || !out.ok) throw new Error('offline');
+        showSyncedProgress();
         if (out && out.doc && localStorage.getItem(KEY) === snapshot) {
           var saved = JSON.stringify(out.doc);
           if (saved !== snapshot) { localStorage.setItem(KEY, saved); render(); }
         }
       })
-      .catch(function () { state.dirty = true; setSync('local', 'Saved on this device'); });
+      .catch(function () { state.dirty = true; showLocalProgress(); });
   }
   function bootstrapSync() {
-    if (localOnly) {
-      setSync('local', 'Saved on this device');
-      els.globalStats.textContent = 'This browser keeps your progress';
-      els.footPlayers.textContent = 'Progress on this device';
-      ['playerBtn', 'syncExplanation', 'syncFooter', 'syncProgress'].forEach(function (id) { $(id).hidden = true; });
-      $('localProgressNote').hidden = false;
-      return;
-    }
+    if (localOnly || syncPending || !navigator.onLine) return;
+    syncPending = true;
     var d = doc(), id = (d.playerId || A.player().id).toUpperCase();
     var started = G.some(function (g) { return (d.games[g.id] || {}).plays > 0; });
     fetch('/api/progress/' + encodeURIComponent(id), { cache: 'no-store' })
-      .then(function (res) { return res.ok ? res.json() : (res.status === 404 ? null : Promise.reject(new Error('offline'))); })
+      .then(function (res) { if (!res.ok) throw new Error('offline'); return res.json(); })
       .then(function (out) {
-        if (out && out.doc && out.doc.updatedAt > doc().updatedAt) {
+        if (!out || !out.ok) throw new Error('offline');
+        if (out.doc && out.doc.updatedAt > doc().updatedAt) {
           localStorage.setItem(KEY, JSON.stringify(out.doc)); render();
         } else if (started) state.dirty = true;
-        setSync('synced', 'Synced');
+        showSyncedProgress();
         if (state.dirty) flushSync();
       })
-      .catch(function () { setSync('local', 'Saved on this device'); });
-    fetchStats();
+      .catch(showLocalProgress)
+      .finally(function () { syncPending = false; });
   }
   function fetchStats() {
-    fetch('/api/stats', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (o) {
-      if (!o.ok) return;
+    fetch('/api/stats').then(function (r) { return r.json(); }).then(function (o) {
+      if (!o.ok || !syncAvailable) return;
       els.globalStats.innerHTML = '<b>' + fmt(o.players) + '</b> players · <b>' + fmt(o.completions) + '</b> games cleared';
       els.footPlayers.textContent = fmt(o.players) + ' players';
     }).catch(function () {
@@ -248,7 +265,7 @@
     });
   }
   function fetchLeaderboard() {
-    fetch('/api/leaderboard', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (o) {
+    fetch('/api/leaderboard').then(function (r) { if (!r.ok) throw new Error('offline'); return r.json(); }).then(function (o) {
       if (!o.ok || !o.rows.length) { els.leaderboard.innerHTML = '<p class="muted">No scores yet. Play a game to add the first score.</p>'; return; }
       els.leaderboard.innerHTML = o.rows.map(function (row, i) {
         return '<div class="lb-row"><span class="who">' + pad(i + 1) + '</span><span class="g">' + (BY[row.game] ? BY[row.game].title : row.game) +
@@ -267,6 +284,7 @@
     els.restoreStatus.textContent = 'Checking code ' + code;
     try {
       var res = await fetch('/api/progress/' + encodeURIComponent(code), { cache: 'no-store' });
+      if (res.status >= 500) throw new Error('offline');
       if (!res.ok) { els.restoreStatus.textContent = 'No progress found for that code.'; return; }
       var out = await res.json();
       if (!out.doc) { els.restoreStatus.textContent = 'No progress found for that code.'; return; }
@@ -277,7 +295,7 @@
       render(); renderDrawer(summary());
       setSync('synced', 'Synced');
       els.restoreStatus.textContent = 'The site loaded your progress.';
-    } catch (e) { els.restoreStatus.textContent = 'The sync service is not available.'; }
+    } catch (e) { showLocalProgress(); }
   }
 
   /* ---------------- toasts + wiring ------------------------------------ */
@@ -334,16 +352,20 @@
       scheduleSync(d.event === 'complete' ? 150 : 1800);
       if (d.event === 'complete') {
         toast((BY[payload.game] ? BY[payload.game].title + ' cleared' : 'Game cleared') + ' · ' + fmt(payload.score || 0) + ' points');
-        if (!localOnly) fetchStats();
+        if (syncAvailable) fetchStats();
       } else if (d.event === 'checkpoint') toast('Milestone saved');
     });
     A.onProgress(function () { scheduleRender(); scheduleSync(1800); });
     window.addEventListener('pagehide', flushSync);
     document.addEventListener('visibilitychange', function () { if (document.hidden) flushSync(); });
-    window.addEventListener('online', function () { if (state.dirty) flushSync(); });
+    window.addEventListener('online', function () {
+      if (state.dirty) flushSync();
+      else if (!syncAvailable) bootstrapSync();
+    });
   }
 
   wire();
   render();
+  showLocalProgress();
   bootstrapSync();
 })();

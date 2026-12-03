@@ -12,35 +12,52 @@ const norm = v => { const d = Math.hypot(...v) || 1; return v.map(x => x / d); }
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
 
-export async function boot(id, setup) {
+function disposeAssets(assets) {
+  if (!(assets instanceof Map)) return;
+  for (const asset of new Set(assets.values())) asset?.dispose?.();
+}
+
+export async function boot(id, setup, options) {
   document.body.dataset.game = id;
   const params = new URLSearchParams(location.search);
   const recipe = await (await fetch('./scene.json')).json();
   const entry = window.ARCADE_BY_ID[id];
-  await loadAgentSceneModules(recipe);
-  const canvas = document.querySelector('#stage');
-  // Keep hidden parts in the renderer so later reveals do not require topology changes.
-  const renderRecipe = structuredClone(recipe);
-  for (const node of renderRecipe.nodes) if (node.visible === false) {
-    node.visible = true;
-    node.scale = (node.scale || [1, 1, 1]).map(v => v * 0.0001);
+  const loadAssets = typeof options === 'function' ? options : options?.loadAssets;
+  const assets = loadAssets ? await loadAssets(recipe, { id, entry, params }) : null;
+  if (assets != null && !(assets instanceof Map)) {
+    throw TypeError('Asset loader must return a Map of decoded assets, or null/undefined.');
   }
-  const scene = createAgentScene(renderRecipe);
-  const renderer = new Renderer67(canvas, scene.parts, {
-    ground: false, world: scene.environment.world, hdr: true, depth: true, samples: 1,
-    pixelRatio: Math.min(devicePixelRatio, 1.5), memoryBudgetMiB: 192,
-    environment: scene.environment,
-    shadowBounds: resolveAgentShadow(scene.shadow, scene.environment.lightDirection),
-  });
+  const canvas = document.querySelector('#stage');
+  let renderRecipe, scene, renderer;
+  try {
+    await loadAgentSceneModules(recipe);
+    // Keep hidden parts in the renderer so later reveals do not require topology changes.
+    renderRecipe = structuredClone(recipe);
+    for (const node of renderRecipe.nodes) if (node.visible === false) {
+      node.visible = true;
+      node.scale = (node.scale || [1, 1, 1]).map(v => v * 0.0001);
+    }
+    scene = assets ? createAgentScene(renderRecipe, {}, { assets }) : createAgentScene(renderRecipe);
+    renderer = new Renderer67(canvas, scene.parts, {
+      ground: false, world: scene.environment.world, hdr: true, depth: true, samples: 1,
+      pixelRatio: Math.min(devicePixelRatio, 1.5), memoryBudgetMiB: 192,
+      environment: scene.environment,
+      shadowBounds: resolveAgentShadow(scene.shadow, scene.environment.lightDirection),
+    });
+  } catch (err) {
+    renderer?.dispose?.();
+    disposeAssets(assets);
+    throw err;
+  }
   const nodes = new Map(renderRecipe.nodes.map(n => [n.id, structuredClone(n)]));
   const base = new Map(recipe.nodes.map(n => [n.id, structuredClone(n)]));
   const pending = new Map();
   const keys = new Set(), pressed = new Set();
   const pointer = { x: innerWidth / 2, y: innerHeight / 2, nx: 0, ny: 0, down: false, right: false, dx: 0, dy: 0, clicks: [] };
   const env = {
-    id, entry, recipe, scene, renderer, canvas, nodes, base, params, keys, pressed, pointer,
+    id, entry, recipe, scene, renderer, canvas, nodes, base, assets, params, keys, pressed, pointer,
     w: innerWidth, h: innerHeight, frame: 0, fps: 60, dt: 0, t: 0, started: false,
-    auto: params.get('auto') === '1', attract: true, frozen: params.has('t'), recordProgress: !params.has('t'),
+    auto: params.get('auto') === '1', attract: true, frozen: params.has('t'),
     seed: Number(params.get('seed') || 2026), done: false, score: 0,
     camera: structuredClone(recipe.camera), state: {}, elapsed: 0, interactionCount: 0,
     set(nodeId, fields) {
@@ -75,7 +92,7 @@ export async function boot(id, setup) {
         .sort((a, b) => Math.hypot(a.p.x - click.x, a.p.y - click.y) - Math.hypot(b.p.x - click.x, b.p.y - click.y))[0]?.i ?? -1;
     },
     mark(key, value = 100) {
-      if (env.done || env.frozen || !env.recordProgress) return;
+      if (env.done || env.frozen) return;
       if (!env.state.marks) env.state.marks = [];
       if (env.state.marks.includes(key)) return;
       env.state.marks.push(key); env.score += value;
@@ -83,7 +100,7 @@ export async function boot(id, setup) {
       Arcade.sound.tone({ freq: 440 + env.state.marks.length * 65, dur: 0.12, gain: 0.06 });
     },
     finish() {
-      if (env.done || env.frozen || !env.recordProgress) return;
+      if (env.done || env.frozen) return;
       env.done = true;
       const seconds = Math.round(env.elapsed);
       const target = THREE_STAR_SECONDS[entry.tier];
@@ -175,9 +192,16 @@ export async function boot(id, setup) {
   document.querySelector('#exit').onclick = () => Arcade.exit();
   document.querySelector('#back').onclick = () => Arcade.exit();
   document.querySelector('#restart').onclick = () => location.reload();
-  await setup(env);
-  flush(); resize();
-  if (env.recordProgress) Arcade.start(id);
+  try {
+    await setup(env);
+    flush(); resize();
+  } catch (err) {
+    listeners.forEach(f => f());
+    renderer.dispose();
+    disposeAssets(assets);
+    throw err;
+  }
+  if (!env.frozen && options?.recordStart !== false) Arcade.start(id);
   window.__arcadeEnv = env;
   window.__game = env;
   function frame(now) {
@@ -208,7 +232,7 @@ export async function boot(id, setup) {
     raf = requestAnimationFrame(frame);
   }
   raf = requestAnimationFrame(frame);
-  env.dispose = () => { if (disposed) return; disposed = true; cancelAnimationFrame(raf); listeners.forEach(f => f()); renderer.dispose(); };
+  env.dispose = () => { if (disposed) return; disposed = true; cancelAnimationFrame(raf); listeners.forEach(f => f()); renderer.dispose(); disposeAssets(assets); };
   on(window, 'pagehide', env.dispose);
   return env;
 }
