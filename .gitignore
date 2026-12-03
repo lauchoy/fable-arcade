@@ -7,3 +7,5 @@ node_modules/
 .DS_Store
 .67js-jobs/
 test-results/
+dist/
+.vercel/
