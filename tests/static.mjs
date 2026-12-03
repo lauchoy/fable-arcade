@@ -41,6 +41,8 @@ try {
     ['/games/delphi/index.html', 'no-cache'],
     ['/assets/host.js', 'public, max-age=300'],
     ['/games/delphi/scene.json', 'public, max-age=300'],
+    ['/games/tile-river/board.js', 'public, max-age=300'],
+    ['/games/tile-river/river.css', 'public, max-age=300'],
     ['/assets/scenes/delphi.webp', 'public, max-age=86400'],
     ['/assets/67js/mesh-recipe-BRDW7Uj_.js', 'public, max-age=31536000, immutable'],
   ]) {
@@ -56,7 +58,7 @@ try {
   assert.equal(favicon.status, 200);
   assert.match(favicon.headers.get('content-type') || '', /^image\/svg\+xml/);
   for (const url of ['/api/health', '/server/server.mjs', '/tests/smoke.mjs', '/scripts/build-static.mjs',
-    '/data/progress.sqlite', '/assets/67js/mcp/server.mjs', '/assets/scene-builds.json']) {
+    '/data/progress.sqlite', '/assets/67js/mcp/server.mjs', '/assets/scene-builds.json', '/games/shared/river.js']) {
     const response = await fetch(new URL(url, base));
     assert.equal(response.status, 404, url);
     await response.arrayBuffer();
@@ -78,15 +80,24 @@ try {
   assert.equal(await page.locator('#restoreBtn').isVisible(), false);
   await page.locator('#closeDrawer').click();
 
-  for (const [id, key] of [['delphi', 'ArrowDown'], ['tile-river', 'ArrowRight']]) {
+  for (const id of ['delphi', 'tile-river']) {
     await page.locator('#card-' + id + ' [data-play]').click();
     const frame = await (await page.locator('#gameFrame').elementHandle()).contentFrame();
     await frame.waitForFunction(id => window.__arcadeEnv?.id === id && window.__arcadeEnv.frame > 1, id);
     assert.ok(await frame.evaluate(() => document.querySelector('#stage').getContext('webgl2') && !window.__arcadeEnv.error), id);
-    const canvas = await frame.locator('#stage').boundingBox();
-    await page.mouse.click(canvas.x + canvas.width * 0.60, canvas.y + canvas.height * 0.55);
-    await page.keyboard.press(key);
-    await frame.waitForFunction(() => window.__arcadeEnv.interactionCount > 1);
+    if (id === 'tile-river') {
+      const grid = frame.getByRole('grid');
+      await grid.locator('[data-tile="10"]').focus();
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await grid.locator(':focus').getAttribute('data-tile', { timeout: 5000 }), '11');
+      await page.keyboard.press('Space');
+      assert.match(await frame.locator('#status').textContent(), /^Wall 1\/6 · 1 moves/);
+    } else {
+      const canvas = await frame.locator('#stage').boundingBox();
+      await page.mouse.click(canvas.x + canvas.width * 0.60, canvas.y + canvas.height * 0.55);
+      await page.keyboard.press('ArrowDown');
+      await frame.waitForFunction(() => window.__arcadeEnv.interactionCount > 1);
+    }
     await page.locator('#gameBack').click();
   }
   await page.reload({ waitUntil: 'domcontentloaded' });

@@ -1,5 +1,5 @@
 import { boot } from '../shared/scene-runtime.js';
-import { river } from '../shared/river.js';
+import { river } from './river.js';
 
 boot('tile-river', river).then(() => {
   document.querySelector('#loading').hidden = true;
