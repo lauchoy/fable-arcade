@@ -78,6 +78,13 @@ function crystal(e) {
     viewButtons.forEach((button, j) => button.setAttribute('aria-pressed', String(i === j)));
   }
   selectView(view);
+  light.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return;
+    const index = VIEWS.findIndex((_, i) => event.code === 'Digit' + (i + 1));
+    if (index < 0) return;
+    event.preventDefault();
+    selectView(index);
+  });
 
   function loadArrangement(i) {
     const value = (saved || arrangements)[i];

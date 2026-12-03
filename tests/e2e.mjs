@@ -152,6 +152,17 @@ async function checkSeedProfileRestore(page) {
   assert.equal(await page.locator('#end').isVisible(), true, 'restoring the original profile keeps its own ending');
 }
 
+async function useCrystalCameraShortcut(page, key, name) {
+  const light = page.locator('#controls input:focus');
+  assert.equal(await light.count(), 1, 'the light slider should have focus');
+  const previousEye = await page.evaluate(() => window.__game.camera.eye);
+  await page.keyboard.press(key);
+  const view = page.getByRole('group', { name: 'Camera views' }).getByRole('button', { name, exact: true });
+  assert.equal(await view.getAttribute('aria-pressed'), 'true', `Digit${key} selects ${name} with the slider focused`);
+  await page.waitForFunction(eye => window.__game.camera.eye.some((v, i) => v !== eye[i]), previousEye);
+  assert.equal(await light.count(), 1, 'changing view leaves focus on the light slider');
+}
+
 async function finishCrystalStudy(page, touch) {
   const light = page.getByRole('slider', { name: 'Light angle' });
   const ice = page.getByRole('button', { name: /^Turn ice/ });
@@ -204,6 +215,7 @@ async function finishCrystalStudy(page, touch) {
   await shot('reveal');
   await activate(inspect);
   assert.equal(await page.locator('input:focus').count(), 1, 'inspection focuses the light slider');
+  if (!touch) await useCrystalCameraShortcut(page, '3', 'Rim');
   await activate(page.getByRole('button', { name: 'Fan', exact: true }));
   const fan = await state();
   assert.equal(fan.facet, 2);
@@ -302,7 +314,12 @@ async function playGame(browser, g) {
   try {
     await p2.goto(`${BASE}/games/${g.id}/index.html?seed=7`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await p2.waitForFunction(() => window.__arcadeEnv?.frame > 0);
-    if (crystal) await p2.screenshot({ path: path.join(SHOTS, 'crystal-desktop-start.png') });
+    if (crystal) {
+      await p2.screenshot({ path: path.join(SHOTS, 'crystal-desktop-start.png') });
+      for (const [key, name] of [['2', 'Above'], ['3', 'Rim'], ['4', 'Detail'], ['1', 'Table']]) {
+        await useCrystalCameraShortcut(p2, key, name);
+      }
+    }
     const firstButton = () => p2.locator('#controls button').first().click();
     if (g.id === 'delphi') {
       const p = await p2.evaluate(() => window.__game.project(window.__game.point('mark-0')));
