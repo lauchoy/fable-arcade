@@ -23,7 +23,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2', '.map': 'application/json'
+  '.woff2': 'font/woff2', '.map': 'application/json', '.glb': 'model/gltf-binary'
 };
 const DENY = /^(\/(data|server|tests|node_modules|\.git)(\/|$)|\/\.|package(-lock)?\.json$|.*\.(sqlite|log)$)/i;
 
