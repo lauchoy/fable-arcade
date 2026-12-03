@@ -72,6 +72,12 @@ function configureField(e) {
 function range(e) {
   const playerId = Arcade.player().id;
   const key = 'fable-arcade.pinball.checkpoint.' + playerId;
+  if (e.params.has('r') && !e.frozen && !e.auto) {
+    store(key, null);
+    const url = new URL(location.href);
+    url.searchParams.delete('r');
+    history.replaceState(history.state, '', url);
+  }
   let snapshot = stored(key);
   const save = e.auto || e.frozen ? null : decodeCheckpoint(snapshot);
   const frozenArea = ['area1', 'area2', 'area3'].indexOf(e.params.get('state'));
