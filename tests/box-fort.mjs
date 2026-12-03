@@ -125,6 +125,16 @@ export async function playBoxFort(browser, base, shots) {
       await moveTo(0, -6.7, { next: true });
       assert.equal((await read()).area, 1);
       if (!touch) {
+        const original = await page.evaluate(() => {
+          const original = Arcade.player().id;
+          Arcade.setPlayerId('BOXFORTTESTALT01');
+          return original;
+        });
+        await page.reload();
+        await wait(() => window.__game?.frame > 2);
+        assert.equal((await read()).area, 0, 'switching profile must not inherit the Tunnel checkpoint');
+        await page.getByRole('button', { name: 'Restart', exact: true }).click();
+        await page.evaluate(id => Arcade.setPlayerId(id), original);
         await page.reload();
         await wait(() => window.__game?.frame > 2);
         await tap('Resume at Tunnel');

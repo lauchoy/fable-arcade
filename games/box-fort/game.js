@@ -2,7 +2,6 @@ import { boot } from '../shared/scene-runtime.js';
 import { begin, botCenter, bounds, clamp, enterRoom, eye, MAGAZINE, MAX_STARS, retry, ROOMS, step, view } from './fort-logic.js';
 
 const $ = id => document.getElementById(id);
-const checkpointKey = 'fable-arcade.box-fort.checkpoint';
 const soundKey = 'fable-arcade.box-fort.sound';
 const volumeKey = 'fable-arcade.box-fort.volume';
 const saved = key => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -62,8 +61,9 @@ function setup(e) {
   const stateParam = e.params.get('state');
   const named = namedAreas.indexOf(stateParam);
   const legacy = ['area1', 'area2', 'area3'].indexOf(stateParam);
-  const stored = clamp(Number(saved(checkpointKey)) || 0, 0, 2);
   const manual = !e.auto && !e.frozen && !e.params.has('state');
+  const checkpointKey = manual ? 'fable-arcade.box-fort.checkpoint.' + Arcade.player().id : null;
+  const stored = checkpointKey ? clamp(Number(saved(checkpointKey)) || 0, 0, 2) : 0;
   const initialArea = named >= 0 ? named : legacy >= 0 ? legacy : manual && Number.isInteger(stored) ? stored : 0;
   const solids = [...e.base.values()].filter(n => n.label === 'solid').map(n => bounds(n.id, n.translation, n.scale));
   const ui = Object.fromEntries(['deploy', 'room-tag', 'room-name', 'room-tip', 'status', 'hint', 'stickers',
