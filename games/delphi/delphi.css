@@ -48,3 +48,10 @@ body[data-game="delphi"] #details{flex:1 1 auto;min-height:0;overflow:auto;paddi
   .delphi-panel-head h3{font-size:16px}
   .end-card{padding:22px 18px;max-height:88vh;overflow:auto}
 }
+@media(max-height:540px){
+  body[data-game="delphi"] .dock{display:block;overflow:auto;max-height:calc(100vh - 76px);bottom:56px;padding:8px 10px}
+  body[data-game="delphi"] #details{overflow:visible}
+  .delphi-feedback{position:sticky;top:0;background:#141617f5;z-index:2;font-size:11px;padding:4px 8px;margin-bottom:6px}
+  .delphi-scans{gap:4px;margin-bottom:6px}
+  .delphi-scan-btn,body[data-game="delphi"] #controls button{min-height:32px;padding:4px 6px;font-size:11px}
+}
