@@ -190,6 +190,18 @@ function api(req, res, url) {
       if (existing && existing.updated_at > doc.updatedAt) {
         return json(res, 200, { ok: true, doc: JSON.parse(existing.doc), newer: false, kept: 'server' });
       }
+      if (existing) {
+        for (const [gameId, saved] of Object.entries(JSON.parse(existing.doc).games)) {
+          const incoming = doc.games[gameId];
+          if (!incoming) {
+            if (saved.completed || saved.stars) doc.games[gameId] = saved;
+          } else if (saved.completed && !incoming.completed) {
+            Object.assign(incoming, { completed: true, stars: saved.stars, best: saved.best });
+          } else {
+            incoming.stars = Math.max(incoming.stars, saved.stars);
+          }
+        }
+      }
       upsertPlayer.run(id, JSON.stringify(doc), doc.updatedAt, now);
       syncScores(id, doc);
       return json(res, 200, { ok: true, doc, newer: true, syncedAt: now });
