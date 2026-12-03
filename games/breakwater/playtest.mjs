@@ -38,21 +38,35 @@ async function checkCabinetRestart(browser, base) {
   } finally { await page.close(); }
 }
 
-async function checkLandscape(browser, url, shots) {
-  const page = await browser.newPage({ viewport: { width: 568, height: 320 }, isMobile: true, hasTouch: true });
-  try {
-    await page.goto(url + '?state=b');
-    await ready(page);
-    await page.getByRole('button', { name: 'Fire', exact: true }).tap();
-    const warning = page.locator('#warning');
-    await warning.waitFor(WAIT);
-    const incoming = await warning.boundingBox();
-    const objective = await page.locator('.objective').boundingBox();
-    const crosshair = await page.locator('.crosshair').boundingBox();
-    assert.ok(incoming && incoming.x + incoming.width < crosshair.x && crosshair.x + crosshair.width < objective.x,
-      'the landscape warning, aiming reticle, and objective occupy separate columns');
-    await page.screenshot({ path: path.join(shots, 'breakwater-568x320-incoming.png') });
-  } finally { await page.close(); }
+async function checkLandscape(browser, base, url, shots) {
+  for (const viewport of [{ width: 568, height: 320 }, { width: 667, height: 375 }]) {
+    for (const cabinet of [false, true]) {
+      const name = `${viewport.width}x${viewport.height}-${cabinet ? 'cabinet' : 'game'}`;
+      const page = await browser.newPage({ viewport, isMobile: true, hasTouch: true });
+      try {
+        let game = page.mainFrame();
+        if (cabinet) {
+          await page.goto(base);
+          await page.evaluate(([key, saved]) => localStorage.setItem(key, JSON.stringify(saved)),
+            [CHECKPOINT_KEY, checkpoint(1, 500, ['area-0'], 0)]);
+          await page.locator('[data-play="breakwater"]').click();
+          game = await (await page.locator('#gameFrame').elementHandle()).contentFrame();
+        } else await page.goto(url + '?state=b');
+        await ready(game);
+        await game.getByRole('button', { name: 'Fire', exact: true }).tap();
+        const overlaps = await wait(game, () => {
+          if (document.querySelector('#warning').hidden) return;
+          const selectors = ['.objective', '#warning', '.crosshair', '.touch-pad', '.touch-fire', '.instrument-panel'];
+          const boxes = selectors.map(selector => document.querySelector(selector).getBoundingClientRect());
+          const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+          return boxes.flatMap((a, i) => boxes.flatMap((b, j) =>
+            j > i && intersects(a, b) ? [`${selectors[i]} overlaps ${selectors[j]}`] : []));
+        }).then(handle => handle.jsonValue());
+        assert.deepEqual(overlaps, [], name);
+        await page.screenshot({ path: path.join(shots, `breakwater-${name}-incoming.png`) });
+      } finally { await page.close(); }
+    }
+  }
 }
 
 function drive(page, touch) {
@@ -284,7 +298,7 @@ export async function playBreakwater(browser, base, shots, record = false) {
   catch (error) { errors.push('practice replay: ' + error.message); }
   try { await checkCabinetRestart(browser, base); }
   catch (error) { errors.push('cabinet restart: ' + error.message); }
-  try { await checkLandscape(browser, url, shots); }
+  try { await checkLandscape(browser, base, url, shots); }
   catch (error) { errors.push('short landscape: ' + error.message); }
   return { id: 'breakwater-operation', errors, completed: !errors.length };
 }
