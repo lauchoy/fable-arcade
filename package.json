@@ -15,7 +15,8 @@
     "test:probe": "node tests/67js-probe.mjs",
     "test:completion": "node tests/67js-completion.mjs",
     "test:logic": "node tests/scene-logic.mjs",
-    "test:computer": "node tests/computer-programs.mjs"
+    "test:computer": "node tests/computer-programs.mjs",
+    "test:many-hands": "node tests/many-hands.mjs"
   },
   "devDependencies": {
     "playwright": "^1.65.0"
