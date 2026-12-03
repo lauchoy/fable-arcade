@@ -1,7 +1,8 @@
 import { boot } from '../shared/scene-runtime.js';
 import { computer } from './computer.js';
+import { loadSharewareAssets } from './asset-loader.js';
 
-boot('shareware-1996', computer).then(() => {
+boot('shareware-1996', computer, loadSharewareAssets).then(() => {
   document.querySelector('#loading').hidden = true;
 }).catch(error => {
   console.error(error);
