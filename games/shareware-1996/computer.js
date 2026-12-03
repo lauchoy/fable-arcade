@@ -145,7 +145,10 @@ export function computer(e) {
     content.querySelector('.message').textContent = text;
   }
   function selectRoute(index) {
-    if (e.done) beginReplay();
+    if (e.done) {
+      beginReplay();
+      s.tested[index] = false;
+    }
     s.route = index;
     s.spritePrinted = false;
     resetRoute();
