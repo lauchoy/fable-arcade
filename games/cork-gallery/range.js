@@ -18,7 +18,12 @@ export function createRange() {
 }
 
 export function startRound(s, round, targets) {
-  if (s.phase === 'lost') s.retries++;
+  if (s.phase === 'lost') {
+    s.retries++;
+    Object.assign(s, s.roundStart, { combo: 0 });
+  } else {
+    s.roundStart = { fired: s.fired, hits: s.hits, bestStreak: s.bestStreak };
+  }
   s.phase = 'round';
   s.round = round;
   s.targets = targets;
