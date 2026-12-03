@@ -140,9 +140,6 @@ function theSeed(e) {
     openChapter(LAST);
     tabs[LAST].focus();
   };
-  document.addEventListener('keydown', event => {
-    if (event.code === 'Space' && event.target instanceof HTMLButtonElement) event.stopPropagation();
-  });
   if (playerId !== null) window.addEventListener('storage', () => {
     if (Arcade.player().id !== playerId) location.reload();
   });
