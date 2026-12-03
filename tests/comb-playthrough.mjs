@@ -124,6 +124,7 @@ async function checkHostReplay(page) {
   await recipe('Clover').waitFor();
   assert.equal(await frame.locator('#fill-value').textContent(), '0%');
   assert(await frame.getByRole('button', { name: 'Buckwheat', exact: true }).isEnabled());
+  await checkRetryScore(frame);
 
   await page.evaluate(() => {
     Arcade.resetProgress();
@@ -137,4 +138,23 @@ async function checkHostReplay(page) {
   await recipe('Clover').waitFor();
   assert.equal(await frame.locator('#fill-value').textContent(), '0%');
   assert(await frame.getByRole('button', { name: 'Clover', exact: true }).isEnabled());
+}
+
+async function checkRetryScore(frame) {
+  const button = name => frame.getByRole('button', { name, exact: true });
+  const nudge = async () => { for (let i = 0; i < 4; i++) await button('Right →').click(); };
+  const stage = frame.locator('#stage');
+  const status = message => frame.getByRole('status').filter({ hasText: message }).waitFor();
+  const score = () => stage.evaluate(() => window.__game.score);
+  await nudge();
+  await status('Centered');
+  await button('Start pouring').click();
+  await status('Clean pour earned');
+  assert.equal(await score(), 300);
+  await button('Retry jar').click();
+  await button('Start pouring').click();
+  await frame.locator('#spill-value').filter({ hasText: /^(?:[1-9]\d+)%$/ }).waitFor();
+  await nudge();
+  await status('Try again for a clean pour');
+  assert.equal(await score(), 250);
 }

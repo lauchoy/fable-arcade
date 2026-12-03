@@ -3,6 +3,7 @@ import { aimPour, CLEAN_LIMIT, inMouth, landing, LIMIT, newPour, RECIPES, recipe
 
 const byId = id => document.getElementById(id);
 const percent = amount => Math.round(amount * 100) + '%';
+const harvestScore = results => results.reduce((total, result) => total + (result ? 250 + (result.clean ? 50 : 0) : 0), 0);
 
 export function comb(e) {
   const s = e.state;
@@ -22,7 +23,7 @@ export function comb(e) {
   const results = records.map((record, index) => index < completed ? record : null);
   s.marks = RECIPES.slice(0, completed).flatMap((recipe, index) =>
     records[index].clean ? ['recipe-' + recipe.id, 'clean-' + recipe.id] : ['recipe-' + recipe.id]);
-  e.score = results.reduce((total, result) => total + (result ? 250 + (result.clean ? 50 : 0) : 0), 0);
+  e.score = harvestScore(results);
 
   const exhibitButtons = RECIPES.map((recipe, index) => e.button(recipe.name, () => selectExhibit(index), byId('exhibits')));
   const actions = byId('actions');
@@ -149,8 +150,9 @@ export function comb(e) {
     s.phase = 'ready';
     results[s.recipeIndex] = { filled: true, clean };
     records[s.recipeIndex] = { filled: true, clean: clean || records[s.recipeIndex].clean };
-    e.mark('recipe-' + recipe.id, 250);
-    if (clean) e.mark('clean-' + recipe.id, 50);
+    e.score = harvestScore(results);
+    e.mark('recipe-' + recipe.id, 0);
+    if (clean) e.mark('clean-' + recipe.id, 0);
     refreshRecipe();
     if (!e.auto) next.focus();
   }
