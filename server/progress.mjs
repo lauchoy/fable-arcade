@@ -38,9 +38,9 @@ export function preserveSavedAwards(doc, existing) {
     const incoming = doc.games[gameId];
     if (!incoming) {
       if (saved.completed || saved.stars) doc.games[gameId] = saved;
-    } else if (saved.completed && !incoming.completed) {
-      Object.assign(incoming, { completed: true, stars: saved.stars, best: saved.best });
     } else {
+      incoming.completed = incoming.completed || saved.completed;
+      incoming.best = Math.max(incoming.best, saved.best);
       incoming.stars = Math.max(incoming.stars, saved.stars);
     }
   }

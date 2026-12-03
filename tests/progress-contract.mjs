@@ -80,7 +80,7 @@ async function checkContract(api, cache) {
   assert.equal((await api('health')).players, 1);
 }
 
-async function checkSavedAwards(api) {
+async function checkSavedAwards(api, cache) {
   const code = 'AWARDS01';
   const award = { completed: true, stars: 2, best: 500 };
   const first = await put(api, code, { updatedAt: 4000, games: {
@@ -97,9 +97,11 @@ async function checkSavedAwards(api) {
   assert.equal(next.newer, true);
   const games = next.doc.games;
   assert.equal(games.delphi.stars, 3);
-  assert.equal(games.delphi.best, 400);
+  assert.equal(games.delphi.best, 500);
   const { completed, stars, best, plays } = games.tarn;
-  assert.deepEqual({ completed, stars, best, plays }, { ...award, plays: 2 });
+  assert.deepEqual({ completed, stars, best, plays }, { ...award, best: 800, plays: 2 });
+  assert.deepEqual((await api('leaderboard/tarn', { cache })).rows[0],
+    { player: 'AWAR…01', game: 'tarn', score: 800, stars: 2 });
   assert.deepEqual(games.comb, first.doc.games.comb);
   assert.deepEqual(games['box-fort'], first.doc.games['box-fort']);
   assert.equal(games['tile-river'], undefined);
@@ -157,7 +159,7 @@ try {
   const highestAccepted = Math.max(...writes.flatMap((write, i) => write.newer ? [i + 1] : []));
   const { doc } = await api('progress/RACE0001');
   assert.equal(doc.updatedAt, 3000);
-  assert.equal(doc.games.delphi.best, 1);
+  assert.equal(doc.games.delphi.best, highestAccepted);
   const { rows } = await db.query("SELECT best FROM scores WHERE player_id = 'RACE0001' ORDER BY game_id");
   assert.deepEqual(rows.map(row => row.best), [highestAccepted, highestAccepted]);
 
@@ -174,16 +176,18 @@ try {
   await db.query('TRUNCATE scores, players');
   const sqlite = path.join(dataDir, 'progress.sqlite');
   assert.equal(await importProgress(sqlite, db), 1);
-  assert.equal((await api('progress/' + id)).doc.games.delphi.best, 2);
-  const cloud = await put(api, id, { updatedAt: latest.updatedAt, games: { delphi: { completed: true, best: 9 } } });
+  const imported = (await api('progress/' + id)).doc;
+  assert.equal(imported.games.delphi.best, 22);
+  const cloud = await put(api, id, { updatedAt: latest.updatedAt, games: { delphi: { completed: true, checkpoints: ['cloud'] } } });
   assert.equal(cloud.newer, true);
+  assert.notDeepEqual(cloud.doc, imported);
   assert.equal(await importProgress(sqlite, db), 1);
   assert.deepEqual(await api('stats', { cache: publicCache }), expectedStats);
   assert.deepEqual((await api('progress/' + id)).doc, cloud.doc, 're-import must retain the cloud document on a timestamp tie');
   console.log('SQLite import: cloud document wins timestamp ties; historical score maxima survive re-import.');
 
-  await checkSavedAwards(client('http://127.0.0.1:' + base[1]));
-  await checkSavedAwards(api);
+  await checkSavedAwards(client('http://127.0.0.1:' + base[1]), 'no-store');
+  await checkSavedAwards(api, publicCache);
   console.log('SQLite and Postgres: accepted writes preserve saved awards; stale writes leave the saved document unchanged.');
 } finally {
   if (pgServer?.listening) await new Promise(resolve => pgServer.close(resolve));
