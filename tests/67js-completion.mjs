@@ -27,21 +27,34 @@ try {
     console.log(JSON.stringify({ id, ...result, errors }));
     if (!result.done || result.error || errors.length) process.exitCode = 1;
     if (id === 'delphi' && result.done) {
-      const best = await page.evaluate(() => Arcade.state('delphi').stars);
-      const awards = [{ run: best, best }];
-      for (const elapsed of [40, 70]) {
-        await page.reload();
+      const awards = [];
+      await page.addInitScript(() => {
+        const requestFrame = window.requestAnimationFrame;
+        window.requestAnimationFrame = callback => requestFrame(time => callback(time + (window.renderTimeOffset || 0)));
+      });
+      for (const [elapsed, frameDelay] of [[0, 0], [40, 0], [70, 0], [0, 70000]]) {
+        await page.goto(new URL('index.html', page.url()).href);
         await page.waitForFunction(() => window.__arcadeEnv?.frame > 0);
-        await page.evaluate(seconds => {
+        const frame = await page.evaluate(({ seconds, frameDelay }) => {
           window.__arcadeEnv.elapsed = seconds;
+          window.__arcadeEnv.started = true;
+          window.renderTimeOffset = frameDelay;
+          return window.__arcadeEnv.frame;
+        }, { seconds: elapsed, frameDelay });
+        if (frameDelay) await page.waitForFunction(lastFrame => window.__arcadeEnv.frame > lastFrame, frame);
+        awards.push(await page.evaluate(() => {
+          let award;
           Arcade.onProgress((doc, event) => {
-            if (event.event === 'complete') window.runAward = { run: event.payload.stars, best: doc.games.delphi.stars };
+            if (event.event === 'complete') award = { run: event.payload.stars, best: doc.games.delphi.stars };
           });
-        }, elapsed);
-        await page.waitForFunction(() => window.runAward, null, { timeout: 60000 });
-        awards.push(await page.evaluate(() => window.runAward));
+          window.__arcadeEnv.finish();
+          return award;
+        }));
       }
-      assert.deepEqual(awards, [{ run: 3, best: 3 }, { run: 2, best: 3 }, { run: 1, best: 3 }], 'individual runs earn stars for pace without reducing the saved best');
+      assert.deepEqual(awards.slice(0, 3), [{ run: 3, best: 3 }, { run: 2, best: 3 }, { run: 1, best: 3 }], 'individual runs earn stars for pace without reducing the saved best');
+      assert.deepEqual(awards[3], { run: 1, best: 3 }, 'a long frame counts toward the award without speeding up simulation');
+      assert.ok(await page.evaluate(() => window.__arcadeEnv.t < 10));
+      console.log('Long frames count toward the star award without advancing the simulation clock.');
       assert.match(await page.locator('#end-score').textContent(), /^1\/3 stars\./);
       console.log('Delphi stars by run: 3, 2, 1; saved best stays at 3.');
     }

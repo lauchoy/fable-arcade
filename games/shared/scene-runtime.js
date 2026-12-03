@@ -168,7 +168,7 @@ export async function boot(id, setup) {
     env.dt = env.frozen ? 0 : dt;
     if (!env.frozen) {
       env.t += dt;
-      if (!env.done && (env.started || env.auto)) env.elapsed += dt;
+      if (!env.done && (env.started || env.auto)) env.elapsed += rawDt;
     }
     else env.t = Number(params.get('t')) || 0;
     env.frame++;
