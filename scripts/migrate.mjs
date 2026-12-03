@@ -18,9 +18,9 @@ export async function migratePreview(env = process.env, migrate = applyMigration
     console.log('Progress migration skipped: not a Preview build.');
     return;
   }
-  const url = env.DATABASE_URL_UNPOOLED || env.DATABASE_URL;
+  const url = env.DATABASE_URL;
   if (!url) {
-    console.log('Progress migration skipped: Preview has no DATABASE_URL_UNPOOLED or DATABASE_URL.');
+    console.log('Progress migration skipped: Preview has no DATABASE_URL.');
     return;
   }
   await migrate(url);

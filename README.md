@@ -87,7 +87,7 @@ The old few-hundred-KB estimate no longer applies.
 Run the API on a persistent Node host with a writable volume. Set `PORT` and `DATA_DIR`.
 SQLite uses one process. It is not a multi-region or highly available service.
 Connect Neon with a separate database branch per Vercel Preview. Set Preview's `DATABASE_URL` to the pooled URL for that branch; never point it at Production.
-The Vercel build applies `migrations/001_progress.sql` only on Preview, using `DATABASE_URL_UNPOOLED` when available and `DATABASE_URL` otherwise. It skips Preview without a URL and never migrates on a Production build.
+The Vercel build applies `migrations/001_progress.sql` only on Preview, using the same `DATABASE_URL` as the API. It skips Preview without that URL and never migrates on a Production build.
 The build then runs `npm run build:static -- --sync` to publish the browser runtime from `dist/`. Vercel serves `/api/*` separately.
 The catalog keeps progress in the browser if the API is unavailable.
 Stats and leaderboards can use the CDN cache; individual progress responses never use it.

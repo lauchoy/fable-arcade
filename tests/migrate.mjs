@@ -9,10 +9,11 @@ test('only Preview builds with a database URL can apply the migration', async ()
     await migratePreview({ VERCEL_ENV, ...urls }, unexpected);
   }
   await migratePreview({ VERCEL_ENV: 'preview' }, unexpected);
+  await migratePreview({ VERCEL_ENV: 'preview', DATABASE_URL_UNPOOLED: urls.DATABASE_URL_UNPOOLED }, unexpected);
 
   const selected = [];
   const migrate = url => selected.push(url);
   await migratePreview({ VERCEL_ENV: 'preview', ...urls }, migrate);
   await migratePreview({ VERCEL_ENV: 'preview', DATABASE_URL: urls.DATABASE_URL }, migrate);
-  assert.deepEqual(selected, ['direct', 'pooled']);
+  assert.deepEqual(selected, ['pooled', 'pooled']);
 });
