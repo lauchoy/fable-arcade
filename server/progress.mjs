@@ -1,15 +1,16 @@
 const MAX_BODY = 32 * 1024;
-const GAME_IDS = new Set([
-  'delphi', 'tile-river', 'tarn', 'comb', 'many-hands', 'the-seed', 'fast-lens',
-  'crystal-tumbler', 'cork-gallery', 'shareware-1996', 'under-the-glass',
-  'box-fort', 'breakwater'
-]);
+const SCORE_CAPS = {
+  delphi: 2000, 'tile-river': 10000, tarn: 3000, comb: 3000, 'many-hands': 6000,
+  'the-seed': 5000, 'fast-lens': 3000, 'crystal-tumbler': 3000, 'cork-gallery': 12000,
+  'shareware-1996': 5000, 'under-the-glass': 15000, 'box-fort': 12000, breakwater: 15000
+};
+const GAME_IDS = new Set(Object.keys(SCORE_CAPS));
 function clampNum(v, max = 99999999) {
   const n = Number(v);
   return Number.isFinite(n) ? Math.max(0, Math.min(max, Math.round(n))) : 0;
 }
 function validCode(id) { return typeof id === 'string' && /^[A-Z0-9]{8,16}$/.test(id); }
-function sanitize(raw, id) {
+function sanitize(raw, id, capScores) {
   const src = (raw && typeof raw === 'object') ? raw : {};
   const games = {};
   const input = (src.games && typeof src.games === 'object') ? src.games : {};
@@ -18,7 +19,7 @@ function sanitize(raw, id) {
     if (!g || typeof g !== 'object') continue;
     games[gameId] = {
       plays: clampNum(g.plays, 100000),
-      best: clampNum(g.best),
+      best: clampNum(g.best, capScores ? SCORE_CAPS[gameId] : undefined),
       stars: clampNum(g.stars, 3),
       completed: !!g.completed,
       checkpoints: Array.isArray(g.checkpoints)
@@ -59,6 +60,10 @@ function json(res, code, body, extra = {}) {
   res.end(data);
 }
 async function readBody(req) {
+  if (Number(req.headers['content-length']) > MAX_BODY) {
+    req.resume();
+    throw new Error('too large');
+  }
   let size = 0;
   const chunks = [];
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
@@ -70,10 +75,15 @@ async function readBody(req) {
   catch { throw new Error('bad json'); }
 }
 
-export function createProgressHandler(store, { rateLimit = () => false, cachePublic = false } = {}) {
+function limitedResponse(res, retryAfter) {
+  return json(res, 429, { ok: false, error: 'rate limit' }, { 'retry-after': String(retryAfter) });
+}
+
+export function createProgressHandler(store, { rateLimit = () => 0, cachePublic = false, capScores = false } = {}) {
   async function dispatch(req, res) {
     const parts = new URL(req.url, 'http://localhost').pathname.split('/').filter(Boolean);
-    if (rateLimit(req)) return json(res, 429, { ok: false, error: 'rate limit' });
+    const globalRetry = await rateLimit(req);
+    if (globalRetry) return limitedResponse(res, globalRetry);
     const publicCache = cachePublic ? { 'cache-control': 'public, max-age=0, s-maxage=10, stale-while-revalidate=30' } : {};
     if (parts[1] === 'health' && req.method === 'GET') {
       return json(res, 200, { ok: true, players: await store.countPlayers(), uptime: process.uptime() });
@@ -93,22 +103,24 @@ export function createProgressHandler(store, { rateLimit = () => false, cachePub
     }
     if (parts[1] !== 'progress' || !parts[2]) return json(res, 404, { ok: false, error: 'not found' });
     const id = parts[2].toUpperCase();
+    if (req.method === 'GET' || req.method === 'PUT') {
+      const retryAfter = await rateLimit(req, validCode(id) ? id : null);
+      if (retryAfter) return limitedResponse(res, retryAfter);
+    }
     if (!validCode(id)) return json(res, 400, { ok: false, error: 'bad player code' });
     if (req.method === 'GET') {
-      if (rateLimit(req, id + ':read', 300)) return json(res, 429, { ok: false, error: 'rate limit' });
       const row = await store.get(id);
       if (!row) return json(res, 200, { ok: true, found: false, doc: null });
       return json(res, 200, { ok: true, found: true, doc: row.doc, syncedAt: row.updated_at });
     }
     if (req.method === 'PUT') {
-      if (rateLimit(req, id + ':write', 180)) return json(res, 429, { ok: false, error: 'rate limit' });
       let raw;
       try { raw = await readBody(req); }
       catch (err) {
         if (err.message === 'too large') return json(res, 413, { ok: false, error: 'too large' });
         return json(res, 400, { ok: false, error: 'bad json' });
       }
-      const doc = sanitize(raw, id);
+      const doc = sanitize(raw, id, capScores);
       const now = Date.now();
       doc.updatedAt = Math.min(doc.updatedAt, now + 60000);
       const kept = await store.put(id, doc, now);
