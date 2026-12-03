@@ -90,18 +90,25 @@ try {
   await firstSync;
   const fasterDoc = { playerId: legacyId, updatedAt: Date.now(), games: {
     ...legacyGames, 'crystal-tumbler': { completed: true, plays: 1, stars: 3, best: 750 },
-    'cork-gallery': { completed: true, plays: 1, stars: 2, best: 500 }
+    'cork-gallery': { completed: true, plays: 1, stars: 2, best: 500 },
+    'box-fort': { completed: true, plays: 1, stars: 2, best: 700 }
   } };
   assert.ok((await fetch(BASE + '/api/progress/' + legacyId, {
     method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fasterDoc)
   })).ok);
   const sync = waitForSync();
-  await restored.evaluate(() => window.Arcade.complete('crystal-tumbler', { score: 750, stars: 2 }));
+  await restored.evaluate(() => {
+    window.Arcade.start('cork-gallery');
+    window.Arcade.complete('crystal-tumbler', { score: 750, stars: 2 });
+  });
   const synced = await (await sync).json();
   assert.equal(synced.newer, true);
   assert.equal(synced.doc.games['crystal-tumbler'].stars, 3);
-  assert.equal(synced.doc.games['cork-gallery'].completed, true, 'a stale device cannot remove a clear it has never seen');
+  assert.equal(synced.doc.games['box-fort'].completed, true, 'a stale device cannot remove a clear it has never seen');
+  const { completed, stars, best } = synced.doc.games['cork-gallery'];
+  assert.deepEqual({ completed, stars, best }, { completed: true, stars: 2, best: 500 }, 'an unfinished run must not separate a saved clear from its score');
   await restored.waitForFunction(() => window.Arcade.state('crystal-tumbler').stars === 3);
   console.log('A slower run on a stale device preserves and re-syncs the best star award.');
+  console.log('An unfinished run preserves the saved clear, stars, and score together.');
 } catch (e) { console.error('smoke failed', e, '\nserver log:', log); process.exitCode = 1; }
 finally { if (browser) await browser.close(); server.kill('SIGTERM'); }

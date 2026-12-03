@@ -193,11 +193,12 @@ function api(req, res, url) {
       if (existing) {
         for (const [gameId, saved] of Object.entries(JSON.parse(existing.doc).games)) {
           const incoming = doc.games[gameId];
-          if (incoming) {
+          if (!incoming) {
+            if (saved.completed || saved.stars) doc.games[gameId] = saved;
+          } else if (saved.completed && !incoming.completed) {
+            Object.assign(incoming, { completed: true, stars: saved.stars, best: saved.best });
+          } else {
             incoming.stars = Math.max(incoming.stars, saved.stars);
-            incoming.completed ||= saved.completed;
-          } else if (saved.completed || saved.stars) {
-            doc.games[gameId] = saved;
           }
         }
       }
