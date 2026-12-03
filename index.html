@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-progress-mode="sync">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -83,8 +83,8 @@
     <footer>
       <div class="foot-left"><span class="foot-word">The Thirteen</span><p>This site has thirteen browser games. Nick Saraev wrote the Fable 5.2 demo prompts. We built one game from each prompt. Each card shows the source time budget and the source API token cost.</p></div>
       <div class="foot-right">
-        <p><b>How progress works.</b> The games run in your browser. We save your scores, stars and milestones on this device. We send the same data to one small server. We use a random code. We do not ask for your name, email or password. We do not use advertising identifiers.</p>
-        <p class="foot-meta"><span id="footPlayers">—</span> · Pages on a CDN · One Node process for sync</p>
+        <p><b>How progress works.</b> The games run in your browser. We save your scores, stars and milestones on this device.<span id="syncExplanation"> We send the same data to one small server. We use a random code.</span> We do not ask for your name, email or password. We do not use advertising identifiers.</p>
+        <p class="foot-meta"><span id="footPlayers">—</span><span id="syncFooter"> · One Node process for sync</span></p>
       </div>
     </footer>
   </main>
@@ -99,15 +99,18 @@
       <div class="record-rows" id="recordRows"></div>
       <h3>Achievements</h3>
       <div class="badges" id="badges"></div>
-      <h3>Your code</h3>
-      <div class="sync-card">
-        <p>The site stores your progress under one random code. Copy the code. Paste the code on another device. Then open this site. The site loads your saved progress.</p>
-        <div class="code-row"><code id="syncCode">···· ···· ···· ····</code><button class="mini-btn" id="copyCode">Copy</button></div>
-        <div class="restore-row"><input id="restoreInput" placeholder="Paste a code" autocomplete="off" spellcheck="false"><button class="mini-btn" id="restoreBtn">Restore</button></div>
-        <p class="restore-status" id="restoreStatus"></p>
+      <p id="localProgressNote" hidden>This site saves progress in this browser only. You cannot restore progress with a code or see shared scores yet.</p>
+      <div id="syncProgress">
+        <h3>Your code</h3>
+        <div class="sync-card">
+          <p>The site stores your progress under one random code. Copy the code. Paste the code on another device. Then open this site. The site loads your saved progress.</p>
+          <div class="code-row"><code id="syncCode">···· ···· ···· ····</code><button class="mini-btn" id="copyCode">Copy</button></div>
+          <div class="restore-row"><input id="restoreInput" placeholder="Paste a code" autocomplete="off" spellcheck="false"><button class="mini-btn" id="restoreBtn">Restore</button></div>
+          <p class="restore-status" id="restoreStatus"></p>
+        </div>
+        <h3>Top scores</h3>
+        <div class="leaderboard" id="leaderboard"><p class="muted">Loading scores.</p></div>
       </div>
-      <h3>Top scores</h3>
-      <div class="leaderboard" id="leaderboard"><p class="muted">Loading scores.</p></div>
     </div>
   </aside>
 

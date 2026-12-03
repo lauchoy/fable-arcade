@@ -91,8 +91,10 @@ Static files can use a CDN. The new engine adds about 4 MB before compression, p
 The old few-hundred-KB estimate no longer applies.
 Run the API on a persistent Node host with a writable volume. Set `PORT` and `DATA_DIR`.
 SQLite uses one process. It is not a multi-region or highly available service.
-Vercel can host the frontend with an API rewrite. Its ephemeral filesystem cannot hold this SQLite service.
-No deployment has been performed.
+Vercel uses `npm run build:static` to publish the browser runtime from `dist/`.
+The static deployment saves progress in the current browser only; it does not offer restore codes or shared scores.
+The Node/SQLite server still supports synced progress when run separately. Vercel's ephemeral filesystem cannot hold its database.
+Regenerate the catalog's WebP images from the PNGs with `sh scripts/encode-posters.sh` (FFmpeg with libwebp).
 
 The fresh 2026-11-13 load test stored 100,000 player records with zero errors.
 It measured 100,000 writes in 7.914 seconds, about 12,636 per second.
@@ -116,6 +118,7 @@ node tests/scene-logic.mjs
 npm run test:probe
 npm run test:completion
 npm run test:smoke
+npm run test:static
 npm run test:e2e
 npm run test:load
 ```
