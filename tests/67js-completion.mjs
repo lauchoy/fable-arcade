@@ -1,4 +1,5 @@
 import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,6 +26,25 @@ try {
     });
     console.log(JSON.stringify({ id, ...result, errors }));
     if (!result.done || result.error || errors.length) process.exitCode = 1;
+    if (id === 'delphi' && result.done) {
+      const best = await page.evaluate(() => Arcade.state('delphi').stars);
+      const awards = [{ run: best, best }];
+      for (const elapsed of [40, 70]) {
+        await page.reload();
+        await page.waitForFunction(() => window.__arcadeEnv?.frame > 0);
+        await page.evaluate(seconds => {
+          window.__arcadeEnv.elapsed = seconds;
+          Arcade.onProgress((doc, event) => {
+            if (event.event === 'complete') window.runAward = { run: event.payload.stars, best: doc.games.delphi.stars };
+          });
+        }, elapsed);
+        await page.waitForFunction(() => window.runAward, null, { timeout: 60000 });
+        awards.push(await page.evaluate(() => window.runAward));
+      }
+      assert.deepEqual(awards, [{ run: 3, best: 3 }, { run: 2, best: 3 }, { run: 1, best: 3 }], 'individual runs earn stars for pace without reducing the saved best');
+      assert.match(await page.locator('#end-score').textContent(), /^1\/3 stars\./);
+      console.log('Delphi stars by run: 3, 2, 1; saved best stays at 3.');
+    }
     await page.close();
   }
 } finally { await browser?.close(); server.kill('SIGTERM'); }

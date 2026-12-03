@@ -1,5 +1,6 @@
 /* Fast host smoke test (no games needed). Run: node tests/smoke.mjs */
 import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -59,5 +60,27 @@ try {
   await page.screenshot({ path: '/tmp/fable-arcade-shots/host-mobile.png', fullPage: false });
   console.log(JSON.stringify({ health, info, drawer, after, apiCompleted: !!(api.doc && api.doc.games.delphi && api.doc.games.delphi.completed), secondWrite, stats, leaderboard: board.rows.length, errors }, null, 2));
   if (errors.length || info.cards !== 13 || info.steps !== 13 || !info.posters || !drawer.open || after.count !== '1/13' || !api.doc.games.delphi.completed || !put2.newer || secondWrite.best !== 5678) process.exitCode = 1;
+  const legacyId = 'TESTLEGACY000001';
+  const legacyGames = Object.fromEntries(['many-hands', 'the-seed', 'fast-lens'].map(id =>
+    [id, { completed: true, stars: 3, plays: 1, best: 800 }]));
+  legacyGames['crystal-tumbler'] = { completed: false, plays: 1, best: 250 };
+  const legacy = await fetch(BASE + '/api/progress/' + legacyId, {
+    method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ playerId: legacyId, updatedAt: Date.now(), games: legacyGames })
+  });
+  assert.ok(legacy.ok, 'legacy progress seeded');
+  const restored = await browser.newPage();
+  await restored.goto(BASE);
+  await restored.locator('#progressBtn').click();
+  await restored.locator('#restoreInput').fill(legacyId);
+  await restored.locator('#restoreBtn').click();
+  await restored.locator('#restoreBtn').click();
+  const fourGames = restored.locator('.badge').filter({ hasText: 'Clear four games' });
+  await restored.waitForFunction(() => document.querySelector('#clearCount').textContent === '3/13');
+  assert.equal(await fourGames.evaluate(b => b.classList.contains('got')), false, 'three clears and one unfinished game do not unlock the badge');
+  await restored.evaluate(() => window.Arcade.complete('crystal-tumbler', { score: 750, stars: 1 }));
+  await restored.waitForFunction(() => document.querySelector('#clearCount').textContent === '4/13');
+  assert.equal(await fourGames.evaluate(b => b.classList.contains('got')), true, 'four clears outside the first four games unlock the badge');
+  console.log('Four games badge unlocks on the fourth clear, including restored clears.');
 } catch (e) { console.error('smoke failed', e, '\nserver log:', log); process.exitCode = 1; }
 finally { if (browser) await browser.close(); server.kill('SIGTERM'); }

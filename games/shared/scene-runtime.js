@@ -1,6 +1,8 @@
 import { Renderer67 } from '../../assets/67js/67.module.js';
 import { createAgentScene, loadAgentSceneModules, resolveAgentShadow } from '../../assets/67js/agent-scene.js';
 
+const THREE_STAR_SECONDS = { I: 30, II: 45, III: 60, IV: 90 };
+
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const mix = (a, b, t) => a + (b - a) * t;
 export const quat = (axis, angle) => axis.map(v => v * Math.sin(angle / 2)).concat(Math.cos(angle / 2));
@@ -84,9 +86,11 @@ export async function boot(id, setup) {
       if (env.done || env.frozen) return;
       env.done = true;
       const seconds = Math.round(env.elapsed);
-      Arcade.complete(id, { score: env.score, stars: 3, seconds });
+      const target = THREE_STAR_SECONDS[entry.tier];
+      const stars = seconds <= target ? 3 : seconds <= target * 2 ? 2 : 1;
+      Arcade.complete(id, { score: env.score, stars, seconds });
       document.querySelector('#end').hidden = false;
-      document.querySelector('#end-score').textContent = env.score + ' points. ' + seconds + ' seconds.';
+      document.querySelector('#end-score').textContent = stars + '/3 stars. ' + env.score + ' points. ' + seconds + ' seconds.';
     },
     status(text) { document.querySelector('#status').textContent = text; },
     hint(text) { document.querySelector('#hint').textContent = text; },
@@ -162,7 +166,10 @@ export async function boot(id, setup) {
     const rawDt = last === null || document.hidden ? 0 : Math.max(0, (now - last) / 1000);
     const dt = clamp(rawDt, 0, 0.1); last = now;
     env.dt = env.frozen ? 0 : dt;
-    if (!env.frozen) { env.t += dt; env.elapsed += env.done ? 0 : dt; }
+    if (!env.frozen) {
+      env.t += dt;
+      if (!env.done && (env.started || env.auto)) env.elapsed += dt;
+    }
     else env.t = Number(params.get('t')) || 0;
     env.frame++;
     if (rawDt > 0) env.fps = mix(env.fps, 1 / rawDt, 0.08);

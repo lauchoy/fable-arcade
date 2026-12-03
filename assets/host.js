@@ -120,7 +120,7 @@
   /* ---------------- progress drawer ------------------------------------ */
   var BADGES = [
     { id: 'first', name: 'First game', desc: 'Clear one game', test: function (s) { return s.cleared >= 1; } },
-    { id: 'cabinet', name: 'Four games', desc: 'Clear four games', test: function (s) { return G.slice(0, 4).every(function (g) { return isCleared(g.id); }); } },
+    { id: 'cabinet', name: 'Four games', desc: 'Clear four games', test: function (s) { return s.cleared >= 4; } },
     { id: 'half', name: 'Six games', desc: 'Clear six games', test: function (s) { return s.cleared >= 6; } },
     { id: 'world', name: 'All large games', desc: 'Clear the three largest games', test: function () { return G.filter(function (g) { return g.tier === 'IV'; }).every(function (g) { return isCleared(g.id); }); } },
     { id: 'gold', name: 'Three stars', desc: 'Get three stars on three games', test: function () { return G.filter(function (g) { return (gs(g.id) || {}).stars === 3; }).length >= 3; } },
