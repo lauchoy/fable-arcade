@@ -8,12 +8,14 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
 import { checkPinballVariants, playPinball } from '../games/under-the-glass/playthrough.mjs';
+import { checkCombRecords, playComb } from './comb-playthrough.mjs';
 import { WALLS, suggest } from '../games/tile-river/board.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.E2E_PORT || 8091);
 const BASE = `http://127.0.0.1:${PORT}`;
 const SHOTS = process.env.E2E_SHOTS || '/tmp/fable-arcade-shots';
+const RECORD_COMB = !!process.env.COMB_VIDEO;
 const DATA = process.env.E2E_DATA || '/tmp/fable-arcade-e2e-data';
 const sandbox = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'assets/manifest.js'), 'utf8'), sandbox);
@@ -248,8 +250,9 @@ async function playGame(browser, g) {
   const viewport = { width: 1280, height: 800 };
   const seed = g.id === 'the-seed';
   const pinball = g.id === 'under-the-glass';
+  const comb = g.id === 'comb';
   const ctx2 = await browser.newContext({
-    viewport, recordVideo: (seed && RECORD_SEED || pinball && RECORD_PINBALL) ? { dir: SHOTS, size: viewport } : undefined,
+    viewport, recordVideo: (seed && RECORD_SEED || pinball && RECORD_PINBALL || comb && RECORD_COMB) ? { dir: SHOTS, size: viewport } : undefined,
   });
   const p2 = await ctx2.newPage();
   const inputErrors = [];
@@ -269,7 +272,7 @@ async function playGame(browser, g) {
     else if (['tarn', 'fast-lens', 'crystal-tumbler'].includes(g.id)) {
       await p2.locator('#controls input').first().fill('0.8');
     } else if (g.id === 'comb') {
-      await firstButton(); await p2.mouse.move(640, 200);
+      await playComb(p2, false, SHOTS);
     } else if (['many-hands', 'the-seed'].includes(g.id)) await firstButton();
     else if (g.id === 'cork-gallery') {
       const p = await p2.evaluate(() => window.__game.project(window.__game.point('target-2').map((v, i) => v + (i === 1 ? 0.4 : 0))));
@@ -296,6 +299,7 @@ async function playGame(browser, g) {
     const after = await p2.evaluate(() => ({ frame: window.__arcadeEnv ? window.__arcadeEnv.frame : 0, started: window.__arcadeEnv ? window.__arcadeEnv.started : false }));
     result.inputOk = after.frame > 0 && after.started;
     if (!result.inputOk) errors.push('input page did not start or draw');
+    if (comb) await checkCombRecords(p2, false);
     if (seed) {
       await p2.locator('#restart').click();
       await p2.locator('#loading').waitFor({ state: 'hidden' });
@@ -320,6 +324,10 @@ async function playGame(browser, g) {
   }
   if (seed && RECORD_SEED) {
     await p2.video().saveAs(path.join(SHOTS, 'seed-desktop.webm'));
+    await p2.video().delete();
+  }
+  if (comb && RECORD_COMB) {
+    await p2.video().saveAs(path.join(SHOTS, 'comb-desktop.webm'));
     await p2.video().delete();
   }
   result.ms = Date.now() - t0;
@@ -396,9 +404,10 @@ async function responsiveTest(browser, g) {
   const viewport = { width: 390, height: 844 };
   const seed = g.id === 'the-seed';
   const pinball = g.id === 'under-the-glass';
+  const comb = g.id === 'comb';
   const ctx = await browser.newContext({
     viewport, deviceScaleFactor: 2, hasTouch: true, isMobile: true,
-    recordVideo: (seed && RECORD_SEED || pinball && RECORD_PINBALL) ? { dir: SHOTS, size: viewport } : undefined,
+    recordVideo: (seed && RECORD_SEED || pinball && RECORD_PINBALL || comb && RECORD_COMB) ? { dir: SHOTS, size: viewport } : undefined,
   });
   const page = await ctx.newPage();
   const errors = [];
@@ -410,6 +419,7 @@ async function responsiveTest(browser, g) {
     dims = await page.evaluate(() => { const e = window.__arcadeEnv; return e ? { w: e.w, h: e.h, frames: e.frame } : null; });
     if (!dims || dims.w > 400 || dims.frames < 3) errors.push('did not draw at 390px');
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) errors.push('mobile page overflows horizontally');
+    if (g.id === 'comb') await playComb(page, true, SHOTS);
     if (g.id === 'tile-river') {
       for (const i of [0, 4, 20, 24]) {
         const tile = page.locator(`[data-tile="${i}"]`);
@@ -439,6 +449,7 @@ async function responsiveTest(browser, g) {
     }
     await page.screenshot({ path: path.join(SHOTS, `${g.id}-mobile.png`) });
     if (pinball) await playPinball(page, { touch: true, capture: pinballCapture(page, 'touch') });
+    if (comb) await checkCombRecords(page, true);
     if (seed) {
       await finishSeedStory(page, true);
       await checkShortSeedViewport(page);
@@ -451,6 +462,10 @@ async function responsiveTest(browser, g) {
   }
   if (seed && RECORD_SEED) {
     await page.video().saveAs(path.join(SHOTS, 'seed-touch.webm'));
+    await page.video().delete();
+  }
+  if (comb && RECORD_COMB) {
+    await page.video().saveAs(path.join(SHOTS, 'comb-touch.webm'));
     await page.video().delete();
   }
   return { id: g.id, errors };
