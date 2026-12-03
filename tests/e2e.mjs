@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
-import { playPinball } from '../games/under-the-glass/playthrough.mjs';
+import { checkPinballVariants, playPinball } from '../games/under-the-glass/playthrough.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.E2E_PORT || 8091);
@@ -303,6 +303,16 @@ async function playGame(browser, g) {
   if (pinball && RECORD_PINBALL) {
     await p2.video().saveAs(path.join(SHOTS, 'pinball-desktop.webm'));
     await p2.video().delete();
+  }
+  if (pinball && result.inputOk) {
+    const variants = await browser.newPage();
+    try {
+      await checkPinballVariants(variants, `${BASE}/games/${g.id}/index.html`);
+    } catch (e) {
+      errors.push('pinball variants: ' + String(e.message || e).split('\n')[0]);
+    } finally {
+      await variants.close();
+    }
   }
   if (seed && RECORD_SEED) {
     await p2.video().saveAs(path.join(SHOTS, 'seed-desktop.webm'));

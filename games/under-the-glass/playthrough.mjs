@@ -52,7 +52,8 @@ export async function playPinball(page, { touch = false, capture = async () => {
     assert.equal(await page.evaluate(() => window.__game.state.fired), before.fired, 'charging never fires before release');
     assert(Number(await page.locator('#charge-meter').getAttribute('value')) >= Math.floor(power * 100));
     if (label) await capture(label);
-    if (timed) await wait(() => window.__game.state.time % 4 < 0.92);
+    if (timed) await wait(() => window.__game.state.time % 4 < 0.92
+      && document.querySelector('#bumper-state').textContent === 'OPEN · Release now');
     await chargeEnd();
     await page.waitForFunction(fired => window.__game.state.fired === fired + 1 && !window.__game.state.shot, before.fired);
     assert.deepEqual(await page.evaluate(() => [window.__game.state.yaw, window.__game.state.pitch]), [before.yaw, before.pitch]);
@@ -134,4 +135,46 @@ export async function playPinball(page, { touch = false, capture = async () => {
   } finally {
     await session?.detach();
   }
+}
+
+export async function checkPinballVariants(page, url) {
+  const open = async query => {
+    await page.goto(url + query);
+    await page.waitForFunction(() => window.__game?.frame > 2);
+  };
+  await page.setViewportSize({ width: 667, height: 375 });
+  await open('?state=area3');
+  assert.equal(await page.evaluate(() => window.__game.state.area), 2);
+  const dock = await page.locator('.dock').boundingBox();
+  assert(dock.x + dock.width < 667 / 2, 'the landscape dock leaves the aiming area clear');
+  await page.keyboard.down('Space');
+  try {
+    await page.waitForFunction(() => {
+      const s = window.__game.state;
+      return s.charge > 0 && s.charge < 0.17
+        && document.querySelector('#bumper-state').textContent === 'OPEN · Check aim and power';
+    });
+  } finally {
+    await page.keyboard.up('Space');
+  }
+  await open('?state=area2');
+  assert.equal(await page.evaluate(() => window.__game.state.area), 1);
+  for (const [view, fov] of [['wide', 55], ['vehicle', 45], ['soldier', 40]]) {
+    await open('?t=4.2&view=' + view);
+    assert.equal(await page.evaluate(() => window.__game.camera.fov), fov);
+  }
+  const seedCheckpoint = () => page.evaluate(() => localStorage.setItem(
+    'fable-arcade.pinball.checkpoint.' + Arcade.player().id,
+    JSON.stringify({ v: 1, area: 1, drains: 0, seconds: 8 })
+  ));
+  await seedCheckpoint();
+  await open('');
+  assert.equal(await page.evaluate(() => window.__game.state.area), 1, 'a normal reload resumes progress');
+  await open('?r=' + Date.now());
+  assert.equal(await page.evaluate(() => window.__game.state.area), 0, 'the host restart starts a new run');
+  assert.equal(new URL(page.url()).searchParams.has('r'), false, 'restart is consumed once');
+  await seedCheckpoint();
+  await page.reload();
+  await page.waitForFunction(() => window.__game?.frame > 2);
+  assert.equal(await page.evaluate(() => window.__game.state.area), 1, 'reload after restart can resume a new checkpoint');
 }

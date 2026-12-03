@@ -8,6 +8,12 @@ import {
 const $ = id => document.getElementById(id);
 const audioKey = 'fable-arcade.pinball.sound';
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const photoViews = {
+  wide: { eye: [12, 12, 10], target: [0, 0, -13], fov: 55 },
+  vehicle: { eye: [4, 3, -10], target: [0, 1, -15], fov: 45 },
+  soldier: { eye: [-2, 1.5, 5], target: [-3, 0.8, 2.5], fov: 40 }
+};
+const photoAliases = { 1: 'wide', 3: 'vehicle', 4: 'soldier' };
 const training = [
   'Aim at a plate. Charge and release to drop it.',
   'Aim at a side rail, not the plate. Follow the dotted line after the bounce.',
@@ -79,9 +85,14 @@ function range(e) {
     history.replaceState(history.state, '', url);
   }
   let snapshot = stored(key);
-  const save = e.auto || e.frozen ? null : decodeCheckpoint(snapshot);
-  const frozenArea = ['area1', 'area2', 'area3'].indexOf(e.params.get('state'));
-  const s = e.state = newRange(e.frozen ? { area: Math.max(0, frozenArea) } : save || undefined);
+  const named = e.params.get('state');
+  const namedArea = ['start area1 a gate', 'area2 b tunnel', 'area3 c tower']
+    .findIndex(names => names.split(' ').includes(named));
+  const view = e.params.get('view');
+  const photoName = Object.hasOwn(photoAliases, view) ? photoAliases[view] : view;
+  const photo = Object.hasOwn(photoViews, photoName) ? photoViews[photoName] : null;
+  const save = e.auto || e.frozen || namedArea >= 0 || photo ? null : decodeCheckpoint(snapshot);
+  const s = e.state = newRange(save || { area: Math.max(0, namedArea) });
   const canvas = e.canvas, dialog = $('end');
   const charge = $('charge-button'), forward = $('forward'), ring = $('walk-ring');
   const station = $('station'), targets = $('targets'), credits = $('credits'), objective = $('status');
@@ -110,7 +121,7 @@ function range(e) {
   };
 
   function saveCheckpoint() {
-    if (e.auto || e.frozen || !samePlayer() || stored(key) !== snapshot) return false;
+    if (!save || !samePlayer() || stored(key) !== snapshot) return false;
     const next = JSON.stringify({ v: 1, area: s.area, drains: s.drains, seconds: s.seconds });
     if (!store(key, next)) return false;
     snapshot = next;
@@ -257,7 +268,7 @@ function range(e) {
       e.done = true;
       s.phase = 'clear';
       e.score = finalScore(next, s.drains);
-      if (!e.auto && samePlayer() && stored(key) === snapshot) store(key, null);
+      if (save && samePlayer() && stored(key) === snapshot) store(key, null);
       if (samePlayer()) Arcade.complete(e.id, { score: e.score, stars: starsFor(s.drains), seconds: Math.round(s.seconds) });
       Arcade.sound.chord([440, 554, 659], 0.45, 0.09);
       result(true);
@@ -297,7 +308,7 @@ function range(e) {
     const active = STATIONS[s.area];
     const eye = world([s.player[0], EYE_HEIGHT, s.player[2]]);
     const facing = direction(s.yaw, s.pitch);
-    e.camera = { eye, target: eye.map((v, i) => v + facing[i]), fov: e.w / e.h < 0.8 ? 108 : 72 };
+    e.camera = photo || { eye, target: eye.map((v, i) => v + facing[i]), fov: e.w / e.h < 0.8 ? 108 : 72 };
     const weapon = world([s.player[0] + Math.cos(s.yaw) * 0.28 + facing[0] * 0.45,
       EYE_HEIGHT - 0.29, s.player[2] + Math.sin(s.yaw) * 0.28 + facing[2] * 0.45]);
     e.set('weapon', { translation: weapon });
