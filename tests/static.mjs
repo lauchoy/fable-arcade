@@ -83,7 +83,8 @@ try {
     const frame = await (await page.locator('#gameFrame').elementHandle()).contentFrame();
     await frame.waitForFunction(id => window.__arcadeEnv?.id === id && window.__arcadeEnv.frame > 1, id);
     assert.ok(await frame.evaluate(() => document.querySelector('#stage').getContext('webgl2') && !window.__arcadeEnv.error), id);
-    await frame.locator('#stage').click({ position: { x: 10, y: 10 } });
+    const canvas = await frame.locator('#stage').boundingBox();
+    await page.mouse.click(canvas.x + canvas.width * 0.60, canvas.y + canvas.height * 0.55);
     await page.keyboard.press(key);
     await frame.waitForFunction(() => window.__arcadeEnv.interactionCount > 1);
     await page.locator('#gameBack').click();
