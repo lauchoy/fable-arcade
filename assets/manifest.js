@@ -98,8 +98,8 @@
       logline: 'A cork gun fires at three rows of targets. The corks drop with distance. Each plate falls when you hit it.',
       prompt: 'Three rounds. You get more points for far targets and ricochets. A flip counter shows the score. Bulbs light on the prize shelf.',
       tech: '67.js WebGL2, cork ballistics, moving plates',
-      controls: 'Move the pointer to aim. Click to fire.',
-      goal: 'Hit all fifteen plates.',
+      controls: 'Click to shoot, or use arrows and Space. On touch, aim then tap Fire.',
+      goal: 'Clear three rounds before you run out of corks.',
       palette: { bg: '#22253f', ink: '#f6e6c8', accent: '#e8a13c', accent2: '#c9534c' }
     },
     {
