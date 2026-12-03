@@ -124,6 +124,10 @@ export async function playBoxFort(browser, base, shots) {
       await photograph('05-gate-cleared');
       await moveTo(0, -6.7, { next: true });
       assert.equal((await read()).area, 1);
+      assert.deepEqual(await page.evaluate(() => {
+        const { best, completed } = Arcade.state('box-fort');
+        return [best, completed];
+      }), [500, false], 'clearing the Gate must update the record before winning');
       if (!touch) {
         const original = await page.evaluate(() => {
           const original = Arcade.player().id;

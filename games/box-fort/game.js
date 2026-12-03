@@ -135,6 +135,7 @@ function setup(e) {
     (s.marks ??= []).push(key);
     e.score += points;
     Arcade.mark(e.id, key);
+    Arcade.score(e.id, e.score);
   }
   function nextRoom() {
     mark('area-' + s.area, 500);
