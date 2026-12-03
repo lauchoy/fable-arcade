@@ -223,7 +223,9 @@ try {
     };
   });
   try {
+    await page.getByRole('button', { name: 'Deep Ink', exact: true }).tap();
     await cell(page, 69).tap();
+    assert.equal((await state(page, 'pixels'))[69], 1, 'control: the visit-only snapshot has a new inked cell');
     await click('Save slot 1');
     assert.match(await page.locator('.message').textContent(), /visit only/);
     await open('Tracker');
