@@ -16,6 +16,7 @@ const allPixels = Array.from({ length: 256 }, (_, i) => i);
 const printerCamera = { eye: [-5.5, 4.2, 4.1], target: [-3, 1.9, 0], fov: 38 };
 const monitorCamera = { eye: [0, 3.2, 5], target: [-0.8, 2.6, 0], fov: 38 };
 const botSprite = [68, 69, 70, 84, 86, 100, 101, 102, 116, 118, 132, 134];
+const replayThreeStarSeconds = 60;
 
 function paper({ kind, pixels, text }) {
   const sheet = document.createElement('div');
@@ -47,6 +48,7 @@ export function computer(e) {
   const room = [e.canvas, document.querySelector('.hud'), document.querySelector('.dock'), document.querySelector('.tools')];
   const result = document.querySelector('#end');
   const resultTitle = result.querySelector('h2');
+  const resultScore = result.querySelector('#end-score');
   const again = document.querySelector('#again');
   const sound = document.querySelector('#sound');
   const os = document.createElement('section');
@@ -69,7 +71,15 @@ export function computer(e) {
   e.panel('<p>POSTBOX STUDIO / JOB 001</p><p>Draw it. Test it. Print it.</p>');
   const roomStatus = document.querySelector('#status');
   roomStatus.tabIndex = -1;
+  let replay;
 
+  function beginReplay() {
+    replay = { started: performance.now(), marks: new Map() };
+  }
+  function mark(key, points) {
+    if (replay && replay.finished === undefined) replay.marks.set(key, points);
+    else if (!replay) e.mark(key, points);
+  }
   function save() {
     return !e.auto && !e.frozen && writeDraft(s.pixels, ...s.tested, s.nightOpen);
   }
@@ -101,11 +111,12 @@ export function computer(e) {
     s.gameWon = s.tested[s.route];
   }
   function changed(indices = allPixels) {
+    if (e.done && (!replay || replay.finished !== undefined)) beginReplay();
     s.drawn = s.pixels.some(Boolean);
     s.tested.fill(false);
     s.spritePrinted = false;
     resetRoute();
-    if (s.drawn) e.mark('sprite', 100);
+    if (s.drawn) mark('sprite', 100);
     setScreen(indices);
     status();
     save();
@@ -133,6 +144,7 @@ export function computer(e) {
     content.querySelector('.message').textContent = text;
   }
   function selectRoute(index) {
+    if (e.done) beginReplay();
     s.route = index;
     s.spritePrinted = false;
     resetRoute();
@@ -141,7 +153,7 @@ export function computer(e) {
   }
   function passed() {
     s.gameWon = s.tested[s.route] = true;
-    e.mark(s.route ? 'game-night' : 'game', 500);
+    mark(s.route ? 'game-night' : 'game', 500);
     save();
     status();
   }
@@ -166,7 +178,7 @@ export function computer(e) {
     e.sound(140);
   }
   let botMove;
-  const optional = deliveryApps({ e, s, content, button, message, print, show });
+  const optional = deliveryApps({ e, s, content, button, message, print, show, mark });
   const nav = os.querySelector('nav');
   const navButtons = new Map(Object.keys(apps).map(app => [app, button(app, () => show(app, true), nav)]));
   progress.append(...Array.from({ length: 3 }, () => document.createElement('li')));
@@ -235,17 +247,22 @@ export function computer(e) {
     use.disabled = inspect.disabled = false;
     receipt.hidden = false;
     if (s.printKind !== 'sprite') {
-      e.mark('print-' + s.printKind, 100);
+      mark('print-' + s.printKind, 100);
       receipt.focus();
     } else {
       s.spritePrinted = true;
       s.nightOpen = true;
       save();
-      if (!e.done) {
-        e.mark('sprite', 100);
-        e.mark(s.route ? 'game-night' : 'game', 500);
-        e.mark('print', 300);
-        e.finish();
+      mark('sprite', 100);
+      mark(s.route ? 'game-night' : 'game', 500);
+      mark('print', 300);
+      if (!e.done) e.finish();
+      else if (replay) {
+        replay.finished ??= performance.now();
+        const elapsed = (replay.finished - replay.started) / 1000;
+        const stars = elapsed <= replayThreeStarSeconds ? 3 : elapsed <= 2 * replayThreeStarSeconds ? 2 : 1;
+        const points = [...replay.marks.values()].reduce((sum, value) => sum + value, 0);
+        resultScore.textContent = stars + '/3 stars. ' + points + ' points. ' + Math.round(elapsed) + ' seconds.';
       }
       result.querySelector('.print-paper')?.remove();
       resultTitle.after(paper(s.printJob));
@@ -274,6 +291,7 @@ export function computer(e) {
     open(app);
   }
   again.onclick = () => {
+    beginReplay();
     s.route = s.route ? 0 : 1;
     s.tested[s.route] = false;
     s.spritePrinted = false;

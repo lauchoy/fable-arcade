@@ -93,6 +93,11 @@ async function playthrough(browser, touch) {
     assert.equal(await state(page, 'gameWon'), true, 'the same draft retains its completed test');
     assert(await button(page, 'Print sprite').isEnabled());
     await shot('04-preview');
+    if (!touch) {
+      await press(button(page, 'Print listing'));
+      await page.waitForFunction(() => window.__game.state.printed, null, { timeout: 20000 });
+      await press(page.getByRole('button', { name: 'Use computer' }));
+    }
     await press(button(page, 'Print sprite'));
     await shot('05-printer');
     await page.waitForFunction(() => window.__game.done, null, { timeout: 20000 });
@@ -106,11 +111,27 @@ async function playthrough(browser, touch) {
     assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Sprite shipped');
     await shot('06-shipped');
     if (!touch) {
+      const summary = page.locator('#end-score');
+      assert.match(await summary.textContent(), /1000 points/);
+      const firstRecord = await page.evaluate(() => Arcade.progress().games['shareware-1996']);
+      await page.clock.install();
       await press(page.getByRole('button', { name: 'Try North Pier' }));
       assert.match(await page.locator('.os-content h2').textContent(), /North Pier/);
       await run(northPier);
       assert.equal(await state(page, 'gameWon'), true);
       await shot('07-night-route');
+      await page.clock.fastForward(61_000);
+      await press(button(page, 'Go to the print shop →'));
+      await press(button(page, 'Print sprite'));
+      await summary.waitFor({ timeout: 20000 });
+      const stats = /^(\d)\/3 stars\. (\d+) points\. (\d+) seconds\.$/.exec(await summary.textContent());
+      assert(stats);
+      const [, stars, points, seconds] = stats.map(Number);
+      assert.equal(points, 900, 'the replay must not inherit the first run’s optional listing points');
+      assert(seconds >= 61, 'the proof must show the new replay timer');
+      assert.equal(stars, seconds <= 120 ? 2 : 1);
+      assert.deepEqual(await page.evaluate(() => Arcade.progress().games['shareware-1996']), firstRecord);
+      await shot('08-night-proof');
     }
     assert.deepEqual(errors, []);
   } finally {

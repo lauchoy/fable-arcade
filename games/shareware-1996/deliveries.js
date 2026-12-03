@@ -7,7 +7,7 @@ const samples = [
   'PRINT HELLO\nTONE 660', 'CLS\nRECT 20 20 80 60', 'PRINT THREE NOTES\nTONE 220\nTONE 330\nTONE 440',
 ];
 
-export function deliveryApps({ e, s, content, button, message, print, show }) {
+export function deliveryApps({ e, s, content, button, message, print, show, mark }) {
   let program = 'CLS\nPRINT HELLO FROM POSTBOX\nRECT 30 30 100 40\nTONE 440';
   let editedTune = false, connected = false;
   const parcels = new Map(), sent = new Set();
@@ -135,7 +135,7 @@ export function deliveryApps({ e, s, content, button, message, print, show }) {
       row.append(title, state);
       const ship = button(delivered ? 'Sent' : 'Send order ' + order.id, () => {
         sent.add(order.item);
-        e.mark('order-' + order.id, 100);
+        mark('order-' + order.id, 100);
         show('Orders');
         message('Order ' + order.id + ' sent. ' + sent.size + ' of 3 sent.');
         content.querySelector('h2').focus();
