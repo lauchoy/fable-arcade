@@ -333,7 +333,10 @@ async function responsiveTest(browser, g) {
       await session.detach();
     }
     await page.screenshot({ path: path.join(SHOTS, `${g.id}-mobile.png`) });
-    if (seed) await finishSeedStory(page, true);
+    if (seed) {
+      await finishSeedStory(page, true);
+      await checkShortSeedViewport(page);
+    }
   } catch (e) { errors.push(String(e.message)); }
   await ctx.close();
   if (seed && RECORD_SEED) {
@@ -341,6 +344,33 @@ async function responsiveTest(browser, g) {
     await page.video().delete();
   }
   return { id: g.id, errors };
+}
+
+async function checkShortSeedViewport(page) {
+  const playAgain = page.getByRole('button', { name: 'Start a new story' });
+  await page.setViewportSize({ width: 390, height: 600 });
+  assert((await playAgain.boundingBox()).y < 600, 'the ending controls should fit at 390 by 600');
+  await page.setViewportSize({ width: 390, height: 340 });
+  await page.evaluate(() => { document.body.scrollTop = 0; window.scrollTo(0, 0); });
+  const bounds = () => playAgain.boundingBox();
+  const box = await bounds();
+  assert(box.y + box.height > 340, 'the short-viewport fixture needs to scroll');
+  const session = await page.context().newCDPSession(page);
+  try {
+    const touch = (type, y) => session.send('Input.dispatchTouchEvent', {
+      type, touchPoints: y === undefined ? [] : [{ x: 195, y }],
+    });
+    await touch('touchStart', 190);
+    for (let y = 170; y >= 30; y -= 20) await touch('touchMove', y);
+    await touch('touchEnd');
+    await page.waitForFunction(() => document.querySelector('#again').getBoundingClientRect().bottom <= innerHeight,
+      null, { timeout: 3000 }).catch(() => assert.fail('swiping over the illustration did not bring the ending controls into view'));
+  } finally {
+    await session.detach();
+  }
+  if (RECORD_SEED) await page.screenshot({ path: path.join(SHOTS, 'seed-touch-short-scrolled.png'), scale: 'css' });
+  await playAgain.tap();
+  await page.waitForFunction(() => document.querySelector('#chapter').textContent === 'One small seed');
 }
 
 async function hostAndApiTest(browser) {

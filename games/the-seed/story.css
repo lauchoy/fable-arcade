@@ -15,7 +15,7 @@ body[data-chapter="2"] main { --season: #f0ad80; }
 body[data-chapter="3"] main { --season: #b8daef; }
 
 .illustration { position: relative; min-height: 0; background: #283e43; }
-canvas#stage { position: absolute; inset: 0; }
+canvas#stage { position: absolute; inset: 0; touch-action: pan-y pinch-zoom; }
 .illustration::after {
   position: absolute;
   inset: 0;
