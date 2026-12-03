@@ -33,9 +33,9 @@ assert.equal(isPrimaryCanvasClick({ button: 0 }), true);
 assert.equal(isPrimaryCanvasClick({ button: 2 }), false, 'right-click must not scan a mark');
 assert.equal(isPrimaryCanvasClick({ button: 1 }), false, 'middle-click must not scan a mark');
 const ds = createDelphiState();
-for (const gibberish of ['abcd', 'efgh', 'ijkl', '   ']) {
+for (const gibberish of ['abcd', 'efgh', 'ijkl', '   ', 'How do I change the sound?', 'Can I check the volume?']) {
   const res = evaluateOracleQuestion(ds, gibberish);
-  assert.equal(res.ok, false, 'unknown or short questions must not advance trails');
+  assert.equal(res.ok, false, 'unknown, unrelated, or short questions must not advance trails');
   assert.equal(res.milestone, null);
 }
 assert.equal(ds.trailsDone.length, 0);
