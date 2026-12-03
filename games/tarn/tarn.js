@@ -71,6 +71,7 @@ export function tarn(e) {
   const grid = $('positions'), route = [...document.querySelectorAll('.route li')];
   const assist = $('assist'), check = $('check-field'), next = $('next-field');
   const compare = $('compare'), partNext = $('part-next'), partBack = $('part-back');
+  const comparedParts = new Set();
   let phase = 'intro', stage = 0, hold = 0, locked = false, touched = false;
   let runStarted = false;
   let partIndex = 0, compared = false, revisiting = false, value = setup.strength, position = setup.position;
@@ -209,9 +210,9 @@ export function tarn(e) {
     focus(next);
   }
 
-  function showPart(index, withComparison = false) {
+  function showPart(index) {
     partIndex = index;
-    compared = withComparison;
+    compared = comparedParts.has(index);
     const part = PARTS[index];
     show('details', 2);
     $('display-mode').textContent = '03 / OPEN SPEAKER';
@@ -264,7 +265,8 @@ export function tarn(e) {
     revisiting = true;
     value = setup.strength;
     position = setup.position;
-    showPart(setup.part ?? 0, setup.compared);
+    if (setup.compared && setup.part !== null) comparedParts.add(setup.part);
+    showPart(setup.part ?? 0);
   }
   function updateFinish() {
     $('finish').textContent = 'Finish: ' + FINISHES[setup.finish].name;
@@ -274,6 +276,7 @@ export function tarn(e) {
   $('start').onclick = () => {
     runStarted = true;
     e.elapsed = 0;
+    comparedParts.clear();
     interact();
     restoreSound();
     value = 15;
@@ -325,11 +328,12 @@ export function tarn(e) {
     const part = PARTS[partIndex];
     part.tones.forEach((freq, i) => tone({ freq, delay: i * 0.39, dur: 0.28, gain: part.gains?.[i] ?? 0.06 }));
     if (!revisiting) mark('part-' + part.label.toLowerCase());
+    comparedParts.add(partIndex);
     compared = true;
     refreshComparison();
     savePart();
   };
-  partBack.onclick = () => showPart(partIndex - 1, s.marks?.includes('part-' + PARTS[partIndex - 1].label.toLowerCase()));
+  partBack.onclick = () => showPart(partIndex - 1);
   partNext.onclick = () => partIndex < PARTS.length - 1 ? showPart(partIndex + 1) : showRecap();
   $('revisit-back').onclick = showRecap;
 

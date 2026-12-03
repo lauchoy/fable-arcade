@@ -104,6 +104,13 @@ export async function tarnPlaythrough(browser, base, shots, touch) {
       assert(await page.locator('#signals').isVisible());
       const waves = await page.locator('#signals path').evaluateAll(nodes => nodes.map(node => node.getAttribute('d')));
       assert.notEqual(...waves, 'each part provides two distinct visual signals');
+      if (i === 1) {
+        await press('Previous part');
+        await press('Next part');
+        assert.equal(await page.locator('#part-title').textContent(), title);
+        assert(await page.locator('#signals').isVisible(), 'returning to a compared part keeps the signals');
+        assert(await page.locator('#part-next').isEnabled(), 'returning does not require repeating the comparison');
+      }
       await shot('0' + (i + 4) + '-part');
       await press(i === 2 ? 'Read recap' : 'Next part');
     }
