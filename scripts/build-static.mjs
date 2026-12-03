@@ -19,7 +19,7 @@ const games = manifest.window.ARCADE_GAMES.map(({ id }) => id);
 await Promise.all([
   ...['favicon.svg', 'host.css', 'host.js', 'manifest.js', 'posters.js', 'sdk.js'].map(file => copy(`assets/${file}`)),
   ...games.flatMap(id => ['png', 'webp'].map(ext => copy(`assets/scenes/${id}.${ext}`))),
-  ...games.flatMap(id => ['index.html', 'game.js', 'scene.json'].map(file => copy(`games/${id}/${file}`))),
+  ...games.map(id => copy(`games/${id}`, { recursive: true })),
   copy('games/shared', { recursive: true }),
   copy('assets/67js', {
     recursive: true,

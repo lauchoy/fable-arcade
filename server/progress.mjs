@@ -32,6 +32,20 @@ function sanitize(raw, id) {
     games, achievements: []
   };
 }
+export function preserveSavedAwards(doc, existing) {
+  if (!existing) return;
+  for (const [gameId, saved] of Object.entries(existing.games)) {
+    const incoming = doc.games[gameId];
+    if (!incoming) {
+      if (saved.completed || saved.stars) doc.games[gameId] = saved;
+    } else if (saved.completed && !incoming.completed) {
+      Object.assign(incoming, { completed: true, stars: saved.stars, best: saved.best });
+    } else {
+      incoming.stars = Math.max(incoming.stars, saved.stars);
+    }
+  }
+}
+
 function json(res, code, body, extra = {}) {
   const data = JSON.stringify(body);
   res.writeHead(code, {

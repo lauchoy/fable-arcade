@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { createProgressHandler, json } from './progress.mjs';
+import { createProgressHandler, json, preserveSavedAwards } from './progress.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -87,6 +87,7 @@ const api = createProgressHandler({
     if (existing && existing.updated_at > doc.updatedAt) return JSON.parse(existing.doc);
     db.exec('BEGIN');
     try {
+      preserveSavedAwards(doc, existing && JSON.parse(existing.doc));
       upsertPlayer.run(id, JSON.stringify(doc), doc.updatedAt, now);
       for (const [gameId, g] of Object.entries(doc.games)) {
         upsertScore.run(id, gameId, g.best, g.stars, g.plays, g.completed ? 1 : 0);

@@ -80,6 +80,11 @@ The server caps documents at 32 KB. It accepts known game IDs and clamps numbers
 The last write wins by timestamp. Record scores and stars cannot decrease.
 Scores come from the browser. Do not use this service for prize competitions.
 
+Each clear earns stars based on play time after the first input. The three-star
+targets for tiers I–IV are 30, 45, 60, and 90 seconds. A clear within twice the
+target earns two stars. A slower clear earns one. Your record keeps your best
+star award, including awards from older clears.
+
 ### Capacity and hosting
 
 Static files can use a CDN. The new engine adds about 4 MB before compression, plus scene data and images.

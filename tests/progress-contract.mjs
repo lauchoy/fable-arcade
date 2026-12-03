@@ -37,7 +37,7 @@ const baseline = {
     fake: { best: 99999 }
   }
 };
-const latest = { updatedAt: 1235, games: { delphi: { best: 2 } } };
+const latest = { updatedAt: 1235, games: { delphi: { completed: true, best: 2 } } };
 const publicCache = 'public, max-age=0, s-maxage=10, stale-while-revalidate=30';
 const expectedStats = {
   ok: true, players: 1, plays: 100001, completions: 1,
@@ -78,6 +78,35 @@ async function checkContract(api, cache) {
   }
   assert.equal((await api('leaderboard/tile-river', { cache })).rows[0].score, 0);
   assert.equal((await api('health')).players, 1);
+}
+
+async function checkSavedAwards(api) {
+  const code = 'AWARDS01';
+  const award = { completed: true, stars: 2, best: 500 };
+  const first = await put(api, code, { updatedAt: 4000, games: {
+    delphi: { ...award, stars: 3 },
+    tarn: award,
+    comb: { stars: 1 },
+    'box-fort': award,
+    'tile-river': { plays: 1 },
+  } });
+  const next = await put(api, code, { updatedAt: 4001, games: {
+    delphi: { completed: true, stars: 1, best: 400 },
+    tarn: { best: 800, plays: 2 },
+  } });
+  assert.equal(next.newer, true);
+  const games = next.doc.games;
+  assert.equal(games.delphi.stars, 3);
+  assert.equal(games.delphi.best, 400);
+  const { completed, stars, best, plays } = games.tarn;
+  assert.deepEqual({ completed, stars, best, plays }, { ...award, plays: 2 });
+  assert.deepEqual(games.comb, first.doc.games.comb);
+  assert.deepEqual(games['box-fort'], first.doc.games['box-fort']);
+  assert.equal(games['tile-river'], undefined);
+  assert.deepEqual((await api('progress/' + code)).doc, next.doc);
+  const stale = await put(api, code, { updatedAt: 4000, games: { 'fast-lens': award } });
+  assert.equal(stale.newer, false);
+  assert.deepEqual(stale.doc, next.doc);
 }
 
 try {
@@ -152,6 +181,10 @@ try {
   assert.deepEqual(await api('stats', { cache: publicCache }), expectedStats);
   assert.deepEqual((await api('progress/' + id)).doc, cloud.doc, 're-import must retain the cloud document on a timestamp tie');
   console.log('SQLite import: cloud document wins timestamp ties; historical score maxima survive re-import.');
+
+  await checkSavedAwards(client('http://127.0.0.1:' + base[1]));
+  await checkSavedAwards(api);
+  console.log('SQLite and Postgres: accepted writes preserve saved awards; stale writes leave the saved document unchanged.');
 } finally {
   if (pgServer?.listening) await new Promise(resolve => pgServer.close(resolve));
   if (child && child.exitCode === null) {

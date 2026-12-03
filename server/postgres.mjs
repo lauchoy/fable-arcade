@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { preserveSavedAwards } from './progress.mjs';
 
 export function createPool(connectionString = process.env.DATABASE_URL) {
   if (!connectionString) throw new Error('DATABASE_URL is required');
@@ -46,8 +47,8 @@ export async function upsertScores(client, id, scores) {
   `, [id, JSON.stringify(scores)]);
 }
 
-async function getPlayer(client, id) {
-  const { rows: [row] } = await client.query('SELECT doc, updated_at FROM players WHERE id = $1', [id]);
+async function getPlayer(client, id, lock = false) {
+  const { rows: [row] } = await client.query('SELECT doc, updated_at FROM players WHERE id = $1' + (lock ? ' FOR UPDATE' : ''), [id]);
   return row && { doc: JSON.parse(row.doc), updated_at: Number(row.updated_at) };
 }
 
@@ -80,8 +81,17 @@ export function createPostgresStore(pool) {
     get: id => getPlayer(pool, id),
     put(id, doc, now) {
       return transaction(pool, async client => {
-        const accepted = await upsertPlayer(client, { id, doc: JSON.stringify(doc), updated_at: doc.updatedAt, synced_at: now });
-        if (!accepted) return (await getPlayer(client, id)).doc;
+        const inserted = await client.query(`
+          INSERT INTO players (id, doc, updated_at, synced_at) VALUES ($1, $2, $3, $4)
+          ON CONFLICT (id) DO NOTHING
+        `, [id, JSON.stringify(doc), doc.updatedAt, now]);
+        if (!inserted.rowCount) {
+          const saved = await getPlayer(client, id, true);
+          if (saved.updated_at > doc.updatedAt) return saved.doc;
+          preserveSavedAwards(doc, saved.doc);
+          await client.query('UPDATE players SET doc = $2, updated_at = $3, synced_at = $4 WHERE id = $1',
+            [id, JSON.stringify(doc), doc.updatedAt, now]);
+        }
         await upsertScores(client, id, Object.entries(doc.games).map(([game_id, g]) => ({
           game_id, best: g.best, stars: g.stars, plays: g.plays, completed: g.completed ? 1 : 0
         })));
