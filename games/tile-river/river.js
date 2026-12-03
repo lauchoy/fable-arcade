@@ -55,7 +55,7 @@ export function river(e) {
     url.searchParams.delete('r');
     history.replaceState(history.state, '', url);
   } else if (persistent) {
-    try { resumed = readRun(localStorage.getItem(saveKey), seed); } catch {}
+    resumed = readSave();
   }
   Object.assign(s, { level: 0, moves: 0, hints: 0, sailed: false, board: startBoard(0, seed) }, resumed,
     { undo: [], mode: 'turn', selected: -1, nudge: null, sailing: null });
@@ -123,9 +123,14 @@ export function river(e) {
     cursor = i;
     tiles[cursor].tabIndex = 0;
   }
+  function readSave() {
+    try { return readRun(localStorage.getItem(saveKey), seed); } catch { return null; }
+  }
   function save() {
     if (!persistent) return;
     const { level, moves, hints, board, sailed } = s;
+    const stored = readSave();
+    if (stored && (stored.level > level || (stored.level === level && stored.sailed && !sailed))) return;
     try { localStorage.setItem(saveKey, JSON.stringify({ version: 1, level, moves, hints, sailed, board, elapsed: e.elapsed })); } catch {}
   }
   function removeSave() {
