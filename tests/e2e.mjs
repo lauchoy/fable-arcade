@@ -8,6 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
 import { playBreakwater } from '../games/breakwater/playtest.mjs';
+import { WALLS, suggest } from '../games/tile-river/board.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.E2E_PORT || 8091);
@@ -260,7 +261,10 @@ async function playGame(browser, g) {
     if (g.id === 'delphi') {
       const p = await p2.evaluate(() => window.__game.project(window.__game.point('mark-0')));
       await p2.mouse.click(p.x, p.y);
-    } else if (g.id === 'tile-river') await p2.getByRole('button', { name: 'Hint', exact: true }).click();
+    } else if (g.id === 'tile-river') {
+      await p2.getByRole('button', { name: 'Hint', exact: true }).click();
+      await p2.getByRole('button', { name: 'Apply hint', exact: true }).click();
+    }
     else if (['tarn', 'fast-lens', 'crystal-tumbler'].includes(g.id)) {
       await p2.locator('#controls input').first().fill('0.8');
     } else if (g.id === 'comb') {
@@ -386,13 +390,13 @@ async function responsiveTest(browser, g) {
     if (!dims || dims.w > 400 || dims.frames < 3) errors.push('did not draw at 390px');
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) errors.push('mobile page overflows horizontally');
     if (g.id === 'tile-river') {
-      const corners = await page.evaluate(() => {
-        const e = window.__game;
-        return [0, 4, 20, 24].map(i => e.project([(i % 5 - 2) * 1.16, (2 - Math.floor(i / 5)) * 1.16, 0.15]));
-      });
-      for (const p of corners) {
-        if (p.x <= 0 || p.x >= dims.w || p.y <= 0 || p.y >= dims.h) throw Error('a corner tile is outside the mobile view');
-        await page.touchscreen.tap(p.x, p.y);
+      for (const i of [0, 4, 20, 24]) {
+        const tile = page.locator(`[data-tile="${i}"]`);
+        const box = await tile.boundingBox();
+        assert(box.width >= 44 && box.height >= 44, 'the touch target must be at least 44px');
+        assert(box.x >= 0 && box.x + box.width <= dims.w && box.y >= 0 && box.y + box.height <= dims.h,
+          'the corner tile must fit in the touch viewport');
+        await tile.tap();
       }
       await page.waitForFunction(() => window.__game.state.moves === 4);
     }
@@ -424,6 +428,105 @@ async function responsiveTest(browser, g) {
     await page.video().delete();
   }
   return { id: g.id, errors };
+}
+
+async function riverPlaythrough(browser, touch) {
+  const name = touch ? 'touch' : 'desktop';
+  const ctx = await browser.newContext({
+    viewport: touch ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    hasTouch: touch, isMobile: touch,
+  });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const state = () => page.evaluate(() => {
+    const { board, level, moves, hints, undo, sailed } = window.__game.state;
+    return { board, level, moves, hints, undo: undo.length, sailed };
+  });
+  const button = label => page.getByRole('button', { name: label, exact: true });
+  const press = target => touch ? target.tap() : target.click();
+  const tile = i => page.locator(`[data-tile="${i}"]`);
+  const shot = async namePart => {
+    if (!process.env.E2E_RIVER_PLAYTHROUGH_SHOTS) return;
+    await page.screenshot({ path: path.join(SHOTS, `river-${name}-${namePart}.png`), fullPage: true });
+  };
+  let mode = 'turn';
+  async function setMode(next) {
+    if (next === mode) return;
+    await press(button(next === 'turn' ? (mode === 'swap' ? 'Swap tiles' : 'Flip faces')
+      : next === 'swap' ? 'Swap tiles' : 'Flip faces'));
+    mode = next;
+  }
+  try {
+    await page.goto(BASE + '/games/tile-river/index.html?seed=7');
+    await page.waitForFunction(() => window.__game?.frame > 1);
+    await shot('00-start');
+    if (!touch) {
+      const start = await state();
+      await tile(10).focus();
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.tile), '11');
+      await page.keyboard.press('Space');
+      assert.equal((await state()).moves, start.moves + 1);
+      await press(button('Reset wall'));
+      assert.deepEqual((await state()).board, start.board);
+      await setMode('swap');
+      const bend = start.board.tiles.findIndex(t => t.type === 'bend');
+      await press(tile(10));
+      assert.equal((await state()).undo, 0, 'selecting a swap must not add undo');
+      await press(tile(bend));
+      const swapped = await state();
+      await press(button('Hint'));
+      await press(button('Hint'));
+      assert.deepEqual(await state(), { ...swapped, hints: 1 }, 'nudge must not turn, swap, or add undo');
+      await shot('01-swap-hint');
+      await press(button('Apply hint'));
+      const applied = await state();
+      assert.equal(applied.board.tiles[10].type, 'straight');
+      assert.equal(applied.moves, swapped.moves + 1);
+      await press(button('Undo'));
+      assert.deepEqual((await state()).board, swapped.board);
+      await press(button('Reset wall')); mode = 'turn';
+    }
+    for (const [level, wall] of WALLS.entries()) {
+      assert.equal(await page.locator('#wall-title').textContent(), wall.name);
+      for (let n = 0; n < 120; n++) {
+        const move = suggest(level, (await state()).board);
+        if (!move) break;
+        if (move.kind === 'tide') await press(button('Raise tide'));
+        else {
+          await setMode(move.kind);
+          await press(tile(move.index));
+          if (move.kind === 'swap') await press(tile(move.other));
+        }
+        if (touch && level === 0 && n === 0) {
+          const edited = await state();
+          await page.reload();
+          await page.waitForFunction(() => window.__game?.frame > 1);
+          assert.deepEqual(await state(), { ...edited, undo: 0 }, 'resume the edited board');
+        }
+      }
+      await press(button('Sail boat'));
+      const next = button(level === WALLS.length - 1 ? 'See results' : 'Next wall');
+      await next.waitFor({ state: 'visible' });
+      if (touch && level === 2) {
+        const cleared = await state();
+        await page.reload();
+        await next.waitFor({ state: 'visible' });
+        assert.deepEqual(await state(), { ...cleared, undo: 0 }, 'resume a cleared wall before advancing');
+      }
+      await shot(`${level + 2}-wall-${level + 1}`);
+      await press(next); mode = 'turn';
+    }
+    await page.getByRole('dialog', { name: 'The boat reached the sea' }).waitFor({ state: 'visible' });
+    const record = await page.evaluate(() => window.Arcade.state('tile-river'));
+    assert.equal(record.completed, true);
+    assert.deepEqual(record.checkpoints, WALLS.map((_, i) => 'wall-' + i));
+    assert.equal(record.best, 3000);
+    assert.equal(errors.length, 0, errors.join('\n'));
+    if (touch) assert.match(await page.locator('#recap').textContent(), /No-hint challenge complete/);
+    await shot('08-clear');
+    console.log(`Tile River real-input playthrough (${name}): 6 walls cleared, 6 checkpoints saved`);
+  } finally { await ctx.close(); }
 }
 
 async function checkShortSeedViewport(page) {
@@ -607,6 +710,10 @@ try {
     const run = await playBreakwater(browser, BASE, SHOTS, process.env.E2E_BREAKWATER_RECORD === '1');
     console.log('Breakwater operation (desktop + 390px): ' + (run.completed ? 'PASS' : run.errors.join('\n')));
     results.push(run);
+  }
+  if (SELECTED.some(g => g.id === 'tile-river')) {
+    if (!mobileOnly) await riverPlaythrough(browser, false);
+    await riverPlaythrough(browser, true);
   }
   if (!ids && !mobileOnly) {
     const keyboard = await keyboardFocusTest(browser);

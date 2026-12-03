@@ -5,14 +5,49 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="../../assets/favicon.svg">
 <link rel="stylesheet" href="../shared/scene.css">
-<title>tile-river - The Thirteen</title>
+<link rel="stylesheet" href="./river.css">
+<title>The Tile River - The Thirteen</title>
 </head>
 <body>
-<canvas id="stage" aria-label="Interactive 3D game"></canvas>
-<header class="hud"><div class="eyebrow">THE THIRTEEN / 67.JS</div><h1 id="title"></h1><p id="hint"></p></header>
-<section class="dock" aria-label="Game controls"><div id="status" role="status"></div><div id="controls"></div><div id="details"></div></section>
-<nav class="tools" aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Restart</button><button id="sound" type="button">Enable sound</button></nav>
-<section id="end" hidden aria-label="Game result"><div class="end-card"><div class="eyebrow">PROGRESS SAVED</div><h2>Game cleared</h2><p id="end-score"></p><button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button></div></section>
+<canvas id="stage" aria-hidden="true"></canvas>
+<main class="river">
+  <header class="masthead">
+    <div><div class="eyebrow">THE THIRTEEN &nbsp; / &nbsp; PUZZLE 02</div><h1 id="title"></h1></div>
+    <nav aria-label="Game menu"><button id="back" type="button">All games</button><button id="sound" type="button">Enable sound</button></nav>
+  </header>
+  <div class="river-layout">
+    <section class="board-area" aria-label="Puzzle board">
+      <div class="banks" aria-hidden="true"><span>Spring →</span><span>→ Sea</span></div>
+      <div class="wall">
+        <div id="tiles" role="grid" aria-labelledby="wall-title" aria-describedby="hint"></div>
+        <div id="boat" aria-hidden="true" hidden><svg viewBox="0 0 32 32">
+          <path d="M16 3v19H5z" fill="#fff4d9" stroke="#152f46" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M18 8l8 14h-8z" fill="#ffc166" stroke="#152f46" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M3 23h26l-5 6H8z" fill="#a94b30" stroke="#152f46" stroke-width="1.5" stroke-linejoin="round"/>
+        </svg></div>
+      </div>
+      <div class="key"><span>Wet path</span><span>Dry path</span><span>Water stops</span></div>
+    </section>
+    <section class="guide" aria-labelledby="wall-title">
+      <ol id="walls" aria-label="Wall progress"></ol>
+      <h2 id="wall-title"></h2>
+      <div id="details"></div>
+      <p id="hint"></p>
+      <div id="controls"></div>
+      <div class="feedback">
+        <p id="flow" role="status"></p>
+        <p id="nudge" role="status" hidden></p>
+        <div id="nudge-controls"></div>
+      </div>
+      <div class="voyage"><p id="status"></p><div id="voyage-controls"></div></div>
+      <details class="extras"><summary>Run options</summary>
+        <p>Optional challenge: clear the six walls without a hint. Moves and hints do not change your clear.</p>
+        <button id="restart" type="button">Start a new run</button>
+      </details>
+    </section>
+  </div>
+</main>
+<section id="end" hidden role="dialog" aria-modal="true" aria-labelledby="clear-title"><div class="end-card"><div class="eyebrow">SIX WALLS COMPLETE</div><h2 id="clear-title">The boat reached the sea</h2><p id="recap"></p><p id="end-score"></p><button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button></div></section>
 <div id="loading" role="status">Loading the 3D scene.</div>
 <script src="../../assets/sdk.js"></script>
 <script src="../../assets/manifest.js"></script>
