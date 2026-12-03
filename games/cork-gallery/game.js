@@ -1,5 +1,5 @@
 import { boot } from '../shared/scene-runtime.js';
-import { gallery } from '../shared/gallery.js';
+import { gallery } from './gallery.js';
 
 boot('cork-gallery', gallery).then(() => {
   document.querySelector('#loading').hidden = true;
