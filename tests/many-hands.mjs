@@ -74,12 +74,21 @@ try {
   s = await state(page);
   assert.equal(s.completed, 1, 'a finished job is remembered');
   assert.equal(s.caption, 'Welcome back. 1 of 8 jobs are done.');
+  await page.goto(URL + '?auto=1');
+  await page.waitForFunction(() => window.__game?.done, null, { timeout: 90000 });
+  await page.goto(URL);
+  await page.waitForFunction(() => window.__game && document.querySelector('#loading').hidden);
+  assert.equal((await state(page)).completed, 1, 'the autoplay bot leaves the bookmark alone');
   await page.click('#film-tools button:nth-child(3)');
   await page.click(ready('lid'));
   assert.notEqual((await state(page)).times[7], null, 'free play starts any job');
   await Promise.all([page.waitForEvent('load'), page.evaluate(() => document.querySelector('#restart').click())]);
   await page.waitForFunction(() => window.__game && document.querySelector('#loading').hidden);
   assert.equal((await state(page)).completed, 0, 'Restart clears the bookmark');
+  await page.evaluate(() => localStorage.setItem('fable-arcade.many-hands.bookmark.v1.' + Arcade.player().id, JSON.stringify({ done: ['draw'] })));
+  await page.goto(URL + '?r=1');
+  await page.waitForFunction(() => window.__game && document.querySelector('#loading').hidden);
+  assert.equal((await state(page)).completed, 0, 'the arcade Restart (?r=) starts a fresh run');
   assert.deepEqual(errors, []);
   await context.close();
 
