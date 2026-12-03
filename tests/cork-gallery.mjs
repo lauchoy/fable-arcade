@@ -118,7 +118,10 @@ export async function verifyProfileRecords(page) {
   const original = await page.evaluate(() => Arcade.player().id);
   await finishWith(page, { fired: 15, hits: 15, bestStreak: 15 });
   const restore = async id => {
-    assert(await page.evaluate(id => Arcade.setPlayerId(id), id));
+    assert(await page.evaluate(id => {
+      localStorage.setItem(Arcade.PROGRESS_KEY, JSON.stringify({ playerId: id, games: {} }));
+      return Arcade.setPlayerId(id);
+    }, id));
     await page.reload();
     await page.waitForFunction(() => window.__game?.frame > 0);
   };
@@ -128,7 +131,28 @@ export async function verifyProfileRecords(page) {
   await restore(original);
   assert.equal(await page.locator('#cabinet-record').textContent(), 'Best: 100% · 15 streak');
   assert.equal(await page.locator('#rosette.earned').count(), 1);
-  console.log('Cork Gallery records: restoring another profile hides the first profile’s records; switching back restores them.');
+  const other = await page.context().newPage();
+  try {
+    await other.goto(page.url());
+    assert(await other.evaluate(() => {
+      const id = 'CORKPROFILE2';
+      localStorage.setItem(Arcade.PROGRESS_KEY, JSON.stringify({ playerId: id, games: {} }));
+      return Arcade.setPlayerId(id);
+    }));
+    await page.bringToFront();
+    await page.getByText('Clear without retries', { exact: true }).waitFor({ timeout: 5000 });
+    await finishWith(page, { fired: 20, hits: 15, bestStreak: 5 });
+    assert.equal(await page.evaluate(() => Arcade.progress().playerId), 'CORKPROFILE2');
+    await page.reload();
+    await page.waitForFunction(() => window.__game?.frame > 0);
+    assert.equal(await page.locator('#cabinet-record').textContent(), 'Best: 75% · 5 streak');
+    assert.equal(await page.locator('#rosette.earned').count(), 0);
+    await restore(original);
+    assert.equal(await page.locator('#cabinet-record').textContent(), 'Best: 100% · 15 streak');
+  } finally {
+    await other.close();
+  }
+  console.log('Cork Gallery records: a profile restore in another tab updates the shelf and saves a later finish to the restored profile.');
 }
 
 async function playPractice(page, touch) {
