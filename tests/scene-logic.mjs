@@ -12,6 +12,7 @@ import {
   interpretTrail,
   evaluateOracleQuestion
 } from '../games/delphi/delphi-logic.js';
+import { SPECIMENS, START, certificate, measure } from '../games/fast-lens/bench.js';
 
 function solveRiver(level, initial) {
   let board = initial;
@@ -135,3 +136,21 @@ for (const i of [1, 2]) {
 }
 assert.deepEqual(ds.trailsDone, [0, 1, 2]);
 console.log('Scene logic passed: 402 river starts and solutions, swap and special tiles, resume, collision sweeps, known focus and iris, and Delphi evidence trails.');
+
+const [far, near] = SPECIMENS;
+for (const specimen of SPECIMENS) {
+  assert.equal(measure(specimen, START.aperture, START.focus).grade, 0);
+  assert.equal(measure(specimen, specimen.demo.aperture, specimen.demo.focus).grade, 3);
+}
+assert.equal(measure(near, 0.67, 0.55).grade, 0, 'the far focus cannot capture the near plate');
+assert.equal(measure(far, 0.75, 0.60).grade, 1, 'the far chart can clear with fewer photons than gold');
+assert.equal(measure(near, 0.88, 0.89).grade, 2, 'closing the iris can sharpen detail at a cost in light');
+const bright = measure(near, 0.80, 0.89);
+const deep = measure(near, 0.88, 0.89);
+assert(bright.live > deep.live && bright.depth > deep.depth);
+const starved = measure(near, 1, 0.89);
+assert(starved.spot < near.target.spot && starved.live < near.target.live && !starved.grade);
+const wide = measure(far, 0, 0.55);
+assert(wide.blocked < 3 && !wide.grade);
+assert.deepEqual(certificate([bright, deep]), { grade: 2, score: 500 });
+console.log('Fast Lens logic passed: two distances, all three grades, light/depth trade-off and certificate.');

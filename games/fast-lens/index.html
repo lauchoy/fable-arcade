@@ -5,15 +5,77 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="../../assets/favicon.svg">
 <link rel="stylesheet" href="../shared/scene.css">
-<title>fast-lens - The Thirteen</title>
+<link rel="stylesheet" href="./bench.css">
+<title>The Fast Lens | The Thirteen</title>
 </head>
 <body>
-<canvas id="stage" aria-label="Interactive 3D game"></canvas>
-<header class="hud"><div class="eyebrow">THE THIRTEEN / 67.JS</div><h1 id="title"></h1><p id="hint"></p></header>
-<section class="dock" aria-label="Game controls"><div id="status" role="status"></div><div id="controls"></div><div id="details"></div></section>
-<nav class="tools" aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Restart</button><button id="sound" type="button">Enable sound</button></nav>
-<section id="end" hidden aria-label="Game result"><div class="end-card"><div class="eyebrow">PROGRESS SAVED</div><h2>Game cleared</h2><p id="end-score"></p><button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button></div></section>
-<div id="loading" role="status">Loading the 3D scene.</div>
+<header class="masthead" inert>
+  <div><div class="eyebrow">THE THIRTEEN / CABINET 07</div><h1 id="title">The fast lens</h1></div>
+  <nav class="menu" aria-label="Game menu">
+    <button id="sound" type="button">Enable sound</button><button id="restart" type="button">Restart</button><button id="back" type="button">All games</button>
+  </nav>
+</header>
+<main id="bench" class="bench" inert>
+  <section class="viewer" aria-label="Lens inspection">
+    <div class="viewer-heading"><span class="eyebrow">VESPER 50 / OPTICAL BENCH</span><span id="view-name"></span></div>
+    <canvas id="stage" aria-label="3D model of a seven-element lens"></canvas>
+    <div class="viewer-tools">
+      <div id="views" role="group" aria-label="Camera presets"></div>
+      <div id="view-tools"></div>
+    </div>
+    <details class="exhibit">
+      <summary>Component guide</summary>
+      <dl>
+        <div><dt>01 / Glass</dt><dd>Seven curved elements bend the rays. The front pair moves when you focus.</dd></div>
+        <div><dt>02 / Iris</dt><dd>Nine overlapping blades block outer rays. Fewer rays mean less light but more depth of field.</dd></div>
+        <div><dt>03 / Sensor</dt><dd>The plate at the right receives the remaining rays. The target band shows how tightly they need to land.</dd></div>
+      </dl>
+    </details>
+  </section>
+  <section class="console" aria-labelledby="specimen">
+    <div class="eyebrow" id="step"></div>
+    <h2 id="specimen"></h2>
+    <p id="hint"></p>
+    <div id="captures" aria-label="Captured specimens"></div>
+    <div id="controls"></div>
+    <section class="sensor" aria-labelledby="sensor-heading">
+      <div class="sensor-head"><h3 id="sensor-heading">Sensor readout</h3><span id="quality"></span></div>
+      <div class="spot-chart" aria-hidden="true"><div class="band"></div><div class="spot"></div></div>
+      <p class="chart-key">Line: sensor center · Box: target band · Bar: light spread</p>
+      <dl class="readings">
+        <div><dt>Sensor spread</dt><dd id="spot"></dd></div>
+        <div><dt>Focus plane</dt><dd id="offset"></dd></div>
+        <div><dt>Live rays</dt><dd id="live"></dd></div>
+        <div><dt>Blocked rays</dt><dd id="blocked"></dd></div>
+        <div><dt>Depth detail</dt><dd id="depth"></dd></div>
+      </dl>
+      <p id="advice"></p>
+    </section>
+    <div class="stability"><label for="stable">Stability</label><progress id="stable" max="4" value="0"></progress></div>
+    <p id="status" role="status"></p>
+    <div id="actions"></div>
+    <details class="exhibit">
+      <summary>Medal targets &amp; keyboard help</summary>
+      <div id="grades"></div>
+      <p>Use Tab to select a control, arrow keys to adjust a slider, and Space or Enter to press a button. Outside the sliders, 1–4 select views and X toggles the section.</p>
+    </details>
+  </section>
+</main>
+<section id="end" hidden role="dialog" aria-modal="true" aria-labelledby="result-title">
+  <div class="end-card">
+    <div class="eyebrow">VESPER OPTICAL LAB / SIGNED OFF</div>
+    <h2 id="result-title">Bench certificate</h2>
+    <p id="end-score"></p>
+    <ol id="exposures"></ol>
+    <p id="best-certificate"></p>
+    <button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button>
+  </div>
+</section>
+<section id="loading" aria-label="Loading The Fast Lens">
+  <p id="loading-message" role="status">Loading the optical bench.</p>
+  <button id="load-retry" type="button" hidden>Try again</button>
+  <a id="load-exit" href="../../index.html" hidden>Back to all games</a>
+</section>
 <script src="../../assets/sdk.js"></script>
 <script src="../../assets/manifest.js"></script>
 <script type="module" src="./game.js"></script>
