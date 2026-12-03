@@ -40,8 +40,16 @@ export async function tarnPlaythrough(browser, base, shots, touch) {
     await page.waitForFunction(() => window.__game?.frame > 2);
     assert.equal(await active(), 'start');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
+    if (!touch) {
+      await page.keyboard.press('Tab');
+      await page.waitForFunction(() => window.__game.started);
+      const frame = await page.evaluate(() => window.__game.frame);
+      await page.waitForFunction(frame => window.__game.frame > frame, frame);
+      assert.equal(await page.evaluate(() => window.__game.elapsed), 0, 'tabbing through setup does not count toward stars');
+    }
     await shot('01-start');
     await press('Start calibration');
+    if (!touch) await page.waitForFunction(() => window.__game.elapsed > 0);
     assert.equal(await active(), 'strength');
     assert.match(await page.locator('#field-goal').textContent(), /0\.28–0\.32/);
     assert.equal(await page.locator('#strength-rail').evaluate(el => el.style.getPropertyValue('--band-start')), '28%');

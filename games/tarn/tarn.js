@@ -72,6 +72,7 @@ export function tarn(e) {
   const assist = $('assist'), check = $('check-field'), next = $('next-field');
   const compare = $('compare'), partNext = $('part-next'), partBack = $('part-back');
   let phase = 'intro', stage = 0, hold = 0, locked = false, touched = false;
+  let runStarted = false;
   let partIndex = 0, compared = false, revisiting = false, value = setup.strength, position = setup.position;
   let fieldFeedback = '', botAt = 0;
   s.strength = value / 100;
@@ -271,6 +272,8 @@ export function tarn(e) {
   }
 
   $('start').onclick = () => {
+    runStarted = true;
+    e.elapsed = 0;
     interact();
     restoreSound();
     value = 15;
@@ -331,6 +334,7 @@ export function tarn(e) {
   $('revisit-back').onclick = showRecap;
 
   e.update = dt => {
+    if (!runStarted) e.elapsed = 0;
     if (e.auto && !e.frozen && !e.done && e.t >= botAt) {
       botAt = e.t + 0.32;
       if (phase === 'intro') $('start').click();
