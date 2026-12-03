@@ -120,7 +120,11 @@ dialog p, #hint { font: 400 14px/1.5 system-ui, sans-serif; }
 }
 
 @media (max-height: 480px) and (orientation: landscape) {
-  .objective { top: 119px; max-width: 290px; }
+  .objective {
+    top: calc(66px + env(safe-area-inset-top)); left: auto; right: max(12px, env(safe-area-inset-right));
+    width: min(280px, calc(50% - 28px)); padding: 7px 9px;
+  }
+  #status { font-size: 13px; margin: 4px 0 6px; }
   .masthead h1 { font-size: 30px; }
   .touch-pad, .touch-fire { bottom: 74px; }
   .instrument-panel { left: 50%; transform: translateX(-50%); width: max-content; }

@@ -38,6 +38,18 @@ async function checkCabinetRestart(browser, base) {
   } finally { await page.close(); }
 }
 
+async function checkLandscape(browser, url, shots) {
+  const page = await browser.newPage({ viewport: { width: 568, height: 320 }, isMobile: true, hasTouch: true });
+  try {
+    await page.goto(url + '?state=b');
+    await ready(page);
+    const objective = await page.locator('.objective').boundingBox();
+    const crosshair = await page.locator('.crosshair').boundingBox();
+    assert.ok(objective.x > crosshair.x + crosshair.width, 'the landscape objective stays clear of the aiming reticle');
+    await page.screenshot({ path: path.join(shots, 'breakwater-568x320-landscape.png') });
+  } finally { await page.close(); }
+}
+
 function drive(page, touch) {
   const send = (type, points) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points });
   const press = async (button, key, force = false) => {
@@ -259,5 +271,7 @@ export async function playBreakwater(browser, base, shots, record = false) {
   catch (error) { errors.push('practice replay: ' + error.message); }
   try { await checkCabinetRestart(browser, base); }
   catch (error) { errors.push('cabinet restart: ' + error.message); }
+  try { await checkLandscape(browser, url, shots); }
+  catch (error) { errors.push('short landscape: ' + error.message); }
   return { id: 'breakwater-operation', errors, completed: !errors.length };
 }
