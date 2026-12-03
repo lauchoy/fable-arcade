@@ -29,7 +29,7 @@ The costs below belong to the source bundle. They are not costs of this rebuild.
 | 4 | 11 | Comb | 90 min | $20.14 | Guide honey into the jar |
 | 5 | 7 | Many hands | 110 min | $17.00 | Send eight helpers to work |
 | 6 | 8 | The seed | 110 min | $23.31 | Help a tree through five seasons |
-| 7 | 5 | The fast lens | 110 min | $27.13 | Focus the ray fan and open the section |
+| 7 | 5 | The fast lens | 110 min | $27.13 | Capture two specimens and earn a bench certificate |
 | 8 | 6 | The crystal tumbler | 110 min | $35.53 | Match three light angles |
 | 9 | 2 | The cork gallery | 150 min | $11.39 | Hit fifteen plates |
 | 10 | 9 | Shareware, 1996 | 150 min | $37.62 | Draw, play, and print a sprite |
@@ -81,7 +81,8 @@ Scores come from the browser. Do not use this service for prize competitions.
 
 Each clear earns stars based on play time after the first input. The three-star
 targets for tiers I–IV are 30, 45, 60, and 90 seconds. A clear within twice the
-target earns two stars. A slower clear earns one. Your record keeps your best
+target earns two stars. A slower clear earns one. The Fast Lens instead awards
+stars for exposure quality, with no time limit. Your record keeps your best
 star award, including awards from older clears.
 
 ### Capacity and hosting
