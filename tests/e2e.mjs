@@ -299,10 +299,21 @@ async function frozenFrameTest(browser, g) {
   try {
     await page.goto(`${BASE}/games/${g.id}/index.html?t=4.2&seed=3`, { waitUntil: 'load', timeout: 20000 });
     await page.waitForFunction(() => window.__game?.frame > 2);
-    const a = await page.locator('#stage').screenshot();
+    const screenshot = g.id === 'under-the-glass'
+      ? () => page.evaluate(() => new Promise(resolve => {
+        const { renderer, canvas } = window.__game;
+        const render = renderer.render;
+        renderer.render = function (...args) {
+          renderer.render = render;
+          render.apply(this, args);
+          resolve(canvas.toDataURL());
+        };
+      }))
+      : () => page.locator('#stage').screenshot();
+    const a = await screenshot();
     await page.waitForTimeout(500);
-    const b = await page.locator('#stage').screenshot();
-    ok = Buffer.compare(a, b) === 0;
+    const b = await screenshot();
+    ok = typeof a === 'string' ? a.length > 100 && a === b : Buffer.compare(a, b) === 0;
   } catch (e) { ok = false; }
   await ctx.close();
   return { id: g.id, frozen: ok };
