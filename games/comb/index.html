@@ -5,14 +5,58 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="../../assets/favicon.svg">
 <link rel="stylesheet" href="../shared/scene.css">
-<title>comb - The Thirteen</title>
+<link rel="stylesheet" href="./comb.css">
+<title>Comb - The Thirteen</title>
 </head>
 <body>
-<canvas id="stage" aria-label="Interactive 3D game"></canvas>
-<header class="hud"><div class="eyebrow">THE THIRTEEN / 67.JS</div><h1 id="title"></h1><p id="hint"></p></header>
-<section class="dock" aria-label="Game controls"><div id="status" role="status"></div><div id="controls"></div><div id="details"></div></section>
-<nav class="tools" aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Restart</button><button id="sound" type="button">Enable sound</button></nav>
-<section id="end" hidden aria-label="Game result"><div class="end-card"><div class="eyebrow">PROGRESS SAVED</div><h2>Game cleared</h2><p id="end-score"></p><button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button></div></section>
+<main>
+  <header class="masthead">
+    <div><span class="eyebrow">THE THIRTEEN / 04</span><h1 id="title">Comb</h1></div>
+    <p id="hint">Nudge the dipper until the thread is over the jar. Fill all three recipes.</p>
+    <nav class="tools" aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Restart</button><button id="sound" type="button">Enable sound</button></nav>
+  </header>
+  <div id="bench" class="bench">
+    <figure class="stage">
+      <canvas id="stage" aria-label="Honey dipper, jar and spill tray"></canvas>
+      <figcaption><span>● POUR STATION</span><span>01 / WORKBENCH</span></figcaption>
+      <div id="view-control"></div>
+    </figure>
+    <section class="recipe" aria-label="Recipe and controls">
+      <div class="eyebrow" id="recipe-number"></div>
+      <h2 id="recipe-title"></h2>
+      <p id="recipe-note"></p>
+      <div id="controls">
+        <div class="gauges">
+          <div><label for="fill-meter">Jar fill</label> <strong id="fill-value">0%</strong><progress id="fill-meter" max="100" value="0"></progress></div>
+          <div><span>Spill tray</span><strong id="spill-value">0%</strong></div>
+        </div>
+        <div id="aim-panel">
+          <div class="aim-label"><span>Thread landing</span><span>Jar opening</span></div>
+          <div id="aim-track" aria-hidden="true"><span id="mouth"></span><span class="needle"></span></div>
+        </div>
+        <div id="status" role="status"></div>
+        <div id="actions" role="group" aria-label="Center the thread and pour"></div>
+        <div id="jar-actions"></div>
+        <button id="return-recipe" type="button" hidden>Back to recipe</button>
+      </div>
+      <p class="tip">Tap Left or Right or use the arrow keys. For a clean pour, spill at most 6% of a jar.</p>
+      <div class="shelf">
+        <h3 class="eyebrow">Jar exhibits</h3>
+        <div id="exhibits" role="group" aria-label="Jar exhibits"></div>
+        <a id="view-recap" href="#end" hidden>Back to harvest recap</a>
+      </div>
+    </section>
+  </div>
+</main>
+<section id="end" hidden role="dialog" aria-modal="true" aria-labelledby="harvest-title">
+  <div class="end-card">
+    <div class="eyebrow">HARVEST COMPLETE</div>
+    <h2 id="harvest-title">Three jars on the shelf</h2>
+    <p id="end-score"></p>
+    <ul id="recap"></ul>
+    <button id="inspect" type="button">Explore the exhibits</button><button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button>
+  </div>
+</section>
 <div id="loading" role="status">Loading the 3D scene.</div>
 <script src="../../assets/sdk.js"></script>
 <script src="../../assets/manifest.js"></script>

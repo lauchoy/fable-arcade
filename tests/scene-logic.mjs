@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { WALLS, startBoard, traceRiver, suggest, playMove, readRun } from '../games/tile-river/board.js';
 import { moveCircle, circleBlocked, segmentBox } from '../games/shared/worlds.js';
 import { optics } from '../games/shared/optics.js';
+import { aimPour, CLEAN_LIMIT, inMouth, landing, newPour, RECIPES, recipeRecord, tickPour } from '../games/comb/pour.js';
 import {
   DELPHI_TRAILS,
   createDelphiState,
@@ -65,6 +66,42 @@ assert.equal(segmentBox([-3, 1, 5], [3, 1, 5], wall), null);
 assert(optics(0.5, 0.78).inside, 'the known focus setting reaches the focal mark');
 assert.equal(optics(0.5, 0.78).rays.length, 13);
 assert(optics(0.5, 0.95).live < optics(0.5, 0).live, 'the iris blocks outer rays');
+
+const [clover, orange, buckwheat] = RECIPES;
+assert(clover.opening > orange.opening && orange.opening > buckwheat.opening);
+assert(clover.flow > orange.flow && orange.flow > buckwheat.flow);
+const rim = newPour(clover);
+aimPour(rim, 1);
+for (let i = 0; i < 30; i++) tickPour(rim, clover, 1 / 60);
+assert(inMouth(rim, clover), 'one right nudge settles on the edge of the Clover opening');
+rim.pouring = true;
+tickPour(rim, clover, 1 / 60);
+assert(rim.fill > 0);
+assert.equal(rim.spill, 0);
+const jar = newPour(clover);
+assert(!inMouth(jar, clover));
+jar.pouring = true;
+tickPour(jar, clover, 0.25);
+assert.equal(jar.fill, 0);
+assert(jar.spill > CLEAN_LIMIT);
+jar.pouring = false;
+const paused = [jar.fill, jar.spill, jar.pourTime];
+aimPour(jar, 1);
+aimPour(jar, 1);
+tickPour(jar, clover, 1);
+assert(inMouth(jar, clover));
+assert.deepEqual([jar.fill, jar.spill, jar.pourTime], paused);
+jar.pouring = true;
+for (let i = 0; i < 100 && jar.pouring; i++) tickPour(jar, clover, 0.05);
+assert.equal(jar.fill, 1);
+assert(!jar.pouring, 'an imperfect pour can still seal the jar');
+const thick = newPour(buckwheat);
+thick.pourTime = 1;
+assert(landing(thick, buckwheat) < thick.aim, 'thick honey drifts during the pour');
+assert.deepEqual(recipeRecord(['fill-1', 'recipe-clover'], clover), { filled: true, clean: false });
+assert.deepEqual(recipeRecord(['recipe-buckwheat', 'clean-buckwheat'], buckwheat), { filled: true, clean: true });
+assert.equal(newPour(buckwheat).fill, 0);
+console.log('Comb logic passed: opening and flow differences, spill, paused steering, imperfect clear and recipe records.');
 
 // Delphi evidence trails, primary-click scanning, and oracle matching
 assert.equal(isPrimaryCanvasClick({ button: 0 }), true);
