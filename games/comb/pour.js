@@ -8,6 +8,7 @@ export const LIMIT = 1.65;
 export const STEP = 0.26;
 export const CLEAN_LIMIT = 0.06;
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+const LANDING_SNAP = 0.005;
 
 export function newPour(recipe) {
   return { aim: recipe.start, streamX: recipe.start, fill: 0, spill: 0, pourTime: 0, pouring: false };
@@ -27,7 +28,9 @@ export function inMouth(pour, recipe) {
 
 export function tickPour(pour, recipe, dt) {
   if (pour.pouring) pour.pourTime += dt;
-  pour.streamX += (landing(pour, recipe) - pour.streamX) * -Math.expm1(-dt * recipe.response);
+  const target = landing(pour, recipe);
+  if (Math.abs(target - pour.streamX) <= LANDING_SNAP) pour.streamX = target;
+  else pour.streamX += (target - pour.streamX) * -Math.expm1(-dt * recipe.response);
   if (!pour.pouring) return;
   const amount = recipe.flow * dt;
   if (inMouth(pour, recipe)) {

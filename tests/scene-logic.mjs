@@ -32,6 +32,14 @@ assert(optics(0.5, 0.95).live < optics(0.5, 0).live, 'the iris blocks outer rays
 const [clover, orange, buckwheat] = RECIPES;
 assert(clover.opening > orange.opening && orange.opening > buckwheat.opening);
 assert(clover.flow > orange.flow && orange.flow > buckwheat.flow);
+const rim = newPour(clover);
+aimPour(rim, 1);
+for (let i = 0; i < 30; i++) tickPour(rim, clover, 1 / 60);
+assert(inMouth(rim, clover), 'one right nudge settles on the edge of the Clover opening');
+rim.pouring = true;
+tickPour(rim, clover, 1 / 60);
+assert(rim.fill > 0);
+assert.equal(rim.spill, 0);
 const jar = newPour(clover);
 assert(!inMouth(jar, clover));
 jar.pouring = true;
