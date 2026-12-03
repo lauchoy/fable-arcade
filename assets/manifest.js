@@ -58,7 +58,7 @@
       logline: 'Eight small helpers have eight jobs. Send each helper to work. The helpers build one music box.',
       prompt: 'A toon-shaded film in a workshop. You send each copy to a job. The jobs build one music box. The copies join again at dawn.',
       tech: '67.js WebGL2, helper animation, WebAudio',
-      controls: 'Use each job button to send a helper. Press Space to pause.',
+      controls: 'Send the next job, or tap a helper. Press Space to pause.',
       goal: 'Send all eight copies to work.',
       palette: { bg: '#25203a', ink: '#f7e9d2', accent: '#ee7b55', accent2: '#e9b45f' }
     },
