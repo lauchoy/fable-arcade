@@ -63,6 +63,7 @@ function setup(e) {
   const legacy = ['area1', 'area2', 'area3'].indexOf(stateParam);
   const manual = !e.auto && !e.frozen && !e.params.has('state');
   const checkpointKey = manual ? 'fable-arcade.box-fort.checkpoint.' + Arcade.player().id : null;
+  if (manual && e.params.has('r')) remember(checkpointKey, null);
   const stored = checkpointKey ? clamp(Number(saved(checkpointKey)) || 0, 0, 2) : 0;
   const initialArea = named >= 0 ? named : legacy >= 0 ? legacy : manual && Number.isInteger(stored) ? stored : 0;
   const solids = [...e.base.values()].filter(n => n.label === 'solid').map(n => bounds(n.id, n.translation, n.scale));

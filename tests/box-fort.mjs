@@ -160,6 +160,15 @@ export async function playBoxFort(browser, base, shots) {
       await tap('Play again');
       const replay = await read();
       assert.deepEqual([replay.area, replay.phase, replay.health, replay.ammo], [0, 'ready', 3, 5]);
+      if (!touch) {
+        await page.evaluate(() => localStorage.setItem('fable-arcade.box-fort.checkpoint.' + Arcade.player().id, '2'));
+        await page.goto(base + '/games/box-fort/index.html?r=1');
+        await wait(() => window.__game?.frame > 2);
+        assert.equal((await read()).area, 0, 'cabinet Restart must start at the Gate');
+        await page.goto(base + '/games/box-fort/index.html');
+        await wait(() => window.__game?.frame > 2);
+        assert.equal((await read()).area, 0, 'cabinet Restart must remove the old checkpoint');
+      }
       assert.deepEqual(errors, []);
       console.log('Box Fort ' + mode + ': full clear and replay' + (touch ? ', independent multitouch and cancel' : ', wind-up, defeat, retry and checkpoint resume'));
     } catch (error) {
