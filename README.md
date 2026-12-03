@@ -86,10 +86,10 @@ Static files can use a CDN. The new engine adds about 4 MB before compression, p
 The old few-hundred-KB estimate no longer applies.
 Run the API on a persistent Node host with a writable volume. Set `PORT` and `DATA_DIR`.
 SQLite uses one process. It is not a multi-region or highly available service.
-Vercel runs `npm run build:static -- --sync` to publish the browser runtime from `dist/` and serves `/api/*` separately.
-Connect a Neon database to the project and set `DATABASE_URL` to its pooled URL in the target Vercel environment.
-Apply `migrations/001_progress.sql` to that database before deploying (for example, in the Neon SQL Editor or with `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/001_progress.sql`).
-Use a separate database or Neon branch for Preview. The catalog keeps progress in the browser if the API is unavailable.
+Connect Neon with a separate database branch per Vercel Preview. Set Preview's `DATABASE_URL` to the pooled URL for that branch; never point it at Production.
+The Vercel build applies `migrations/001_progress.sql` only on Preview, using `DATABASE_URL_UNPOOLED` when available and `DATABASE_URL` otherwise. It skips Preview without a URL and never migrates on a Production build.
+The build then runs `npm run build:static -- --sync` to publish the browser runtime from `dist/`. Vercel serves `/api/*` separately.
+The catalog keeps progress in the browser if the API is unavailable.
 Stats and leaderboards can use the CDN cache; individual progress responses never use it.
 `npm run build:static` without `--sync` still builds a standalone site that does not call the API.
 The Node/SQLite server still supports synced progress when run separately. Vercel's ephemeral filesystem cannot hold its database.
@@ -126,6 +126,7 @@ npm run test:probe
 npm run test:completion
 npm run test:smoke
 npm run test:static
+npm run test:migrate
 npm run test:e2e
 npm run test:load
 ```

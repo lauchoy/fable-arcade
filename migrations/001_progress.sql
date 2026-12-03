@@ -1,5 +1,7 @@
 BEGIN;
 
+SELECT pg_advisory_xact_lock(732800221, 1);
+
 CREATE TABLE IF NOT EXISTS players (
   id text COLLATE "C" PRIMARY KEY,
   doc text NOT NULL,

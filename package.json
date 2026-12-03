@@ -12,6 +12,7 @@
     "test:smoke": "node tests/smoke.mjs",
     "test:static": "npm run build:static && node tests/static.mjs",
     "test:progress": "node tests/progress-contract.mjs",
+    "test:migrate": "node --test tests/migrate.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "test:load": "node tests/load.mjs",
     "test:copy": "node tests/copy-audit.mjs",
