@@ -33,11 +33,13 @@ assert.equal(isPrimaryCanvasClick({ button: 0 }), true);
 assert.equal(isPrimaryCanvasClick({ button: 2 }), false, 'right-click must not scan a mark');
 assert.equal(isPrimaryCanvasClick({ button: 1 }), false, 'middle-click must not scan a mark');
 const ds = createDelphiState();
-for (const gibberish of ['abcd', 'efgh', 'ijkl', '   ', 'How do I change the sound?', 'Can I check the volume?']) {
+for (const gibberish of ['abcd', 'efgh', 'ijkl', '   ', 'How do I change the sound?', 'Can I check the volume?', 'Where can I check the result of a football match?']) {
   const res = evaluateOracleQuestion(ds, gibberish);
   assert.equal(res.ok, false, 'unknown, unrelated, or short questions must not advance trails');
   assert.equal(res.milestone, null);
 }
+assert.equal(evaluateOracleQuestion(ds, 'Why do we run a test?').trailIndex, 0, 'natural test question matches Research');
+assert.equal(evaluateOracleQuestion(ds, 'Why do we need benchmarks?').trailIndex, 1, 'plural benchmarks question matches Models');
 assert.equal(ds.trailsDone.length, 0);
 assert.equal(interpretTrail(ds, 0).changed, false, 'cannot interpret before scanning');
 assert.equal(evaluateOracleQuestion(ds, DELPHI_TRAILS[0].prompts[0]).kind, 'needs-scan');

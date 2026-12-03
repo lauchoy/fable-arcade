@@ -24,8 +24,8 @@ export const DELPHI_TRAILS = [
       'How do small tests catch drift?',
       'Why measure errors before a change?'
     ],
-    strongKeywords: ['research', 'drift', 'baseline', 'error', 'errors', 'experiment', 'rollout', 'budget', 'sample'],
-    supportKeywords: ['test', 'tests', 'small', 'measure', 'change', 'learn', 'study'],
+    strongKeywords: ['research', 'test', 'tests', 'testing', 'drift', 'baseline', 'baselines', 'error', 'errors', 'experiment', 'experiments', 'rollout', 'budget', 'sample', 'samples'],
+    supportKeywords: ['small', 'measure', 'change', 'learn', 'study'],
     reply: 'Test one small change on a fixed set. Measure the error rate, then compare.',
     recapSummary: 'Small tests expose drift early when you log errors first.'
   },
@@ -54,7 +54,7 @@ export const DELPHI_TRAILS = [
       'Can a confident model be wrong?',
       'How do we check an estimate?'
     ],
-    strongKeywords: ['model', 'models', 'estimate', 'estimates', 'benchmark', 'confidence', 'confident', 'accuracy', 'calibrate', 'calibration', 'predict', 'prediction', 'ai'],
+    strongKeywords: ['model', 'models', 'estimate', 'estimates', 'benchmark', 'benchmarks', 'confidence', 'confident', 'accuracy', 'calibrate', 'calibration', 'predict', 'prediction', 'predictions', 'ai'],
     supportKeywords: ['score', 'wrong', 'miss', 'misses', 'known', 'result', 'check'],
     reply: 'A model gives an estimate, not proof. Check every estimate against a known result.',
     recapSummary: 'Model estimates need a known benchmark, especially at high confidence.'
@@ -84,7 +84,7 @@ export const DELPHI_TRAILS = [
       'What evidence can another person trust?',
       'Why show the limits of a result?'
     ],
-    strongKeywords: ['evidence', 'audit', 'principle', 'principles', 'limit', 'limits', 'verify', 'verification', 'proof', 'trust', 'repeatable', 'scope'],
+    strongKeywords: ['evidence', 'audit', 'audits', 'principle', 'principles', 'limit', 'limits', 'verify', 'verified', 'verification', 'proof', 'trust', 'repeatable', 'scope'],
     supportKeywords: ['input', 'inputs', 'clear', 'repeat', 'report', 'method', 'check', 'person', 'result'],
     reply: 'Trust a result another person can repeat. Name the inputs and state the limits.',
     recapSummary: 'Clear inputs and stated limits make evidence repeatable.'
@@ -151,14 +151,18 @@ export function matchTrailQuestion(rawQuestion, state) {
   let bestScore = 0;
   for (let i = 0; i < DELPHI_TRAILS.length; i++) {
     const trail = DELPHI_TRAILS[i];
+    let strongHits = 0;
     let score = 0;
     for (const kw of trail.strongKeywords) {
-      if (words.has(kw)) score += 2;
+      if (words.has(kw)) {
+        strongHits += 1;
+        score += 2;
+      }
     }
+    if (strongHits === 0) continue;
     for (const kw of trail.supportKeywords) {
       if (words.has(kw)) score += 1;
     }
-    if (score < 2) continue;
     const readyBonus = state && state.interpreted.includes(i) && !state.trailsDone.includes(i) ? 0.25 : 0;
     const total = score + readyBonus;
     if (total > bestScore) {
