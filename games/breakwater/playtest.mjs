@@ -24,6 +24,20 @@ async function checkPracticeReplay(browser, url) {
   } finally { await page.close(); }
 }
 
+async function checkCabinetRestart(browser, base) {
+  const page = await browser.newPage({ viewport: { width: 960, height: 720 } });
+  const saved = checkpoint(1, 700, ['area-0'], 20);
+  try {
+    await page.goto(base);
+    await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)), [CHECKPOINT_KEY, saved]);
+    await page.locator('[data-play="breakwater"]').click();
+    await wait(page, () => document.querySelector('#gameFrame').contentWindow.__game?.state.area === 1);
+    await page.locator('#gameRestart').click();
+    await wait(page, () => document.querySelector('#gameFrame').contentWindow.__game?.state.area === 0);
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), CHECKPOINT_KEY), null);
+  } finally { await page.close(); }
+}
+
 function drive(page, touch) {
   const send = (type, points) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points });
   const press = async (button, key, force = false) => {
@@ -225,5 +239,7 @@ export async function playBreakwater(browser, base, shots, record = false) {
   } finally { await page.close(); }
   try { await checkPracticeReplay(browser, url); }
   catch (error) { errors.push('practice replay: ' + error.message); }
+  try { await checkCabinetRestart(browser, base); }
+  catch (error) { errors.push('cabinet restart: ' + error.message); }
   return { id: 'breakwater-operation', errors, completed: !errors.length };
 }

@@ -11,6 +11,10 @@ boot('breakwater', e => {
   e.renderer.pixelRatio = Math.min(e.renderer.pixelRatio, 1);
   e.scene.apply([{ type: 'set-effects', effects: { ...e.scene.effects, ambientOcclusion: 0 } }], { expectedRevision: e.scene.revision });
   const practice = e.auto || e.frozen || e.params.has('state') || e.params.has('kit') || e.params.has('view');
+  if (!practice && e.params.has('r')) {
+    store(CHECKPOINT_KEY, null);
+    history.replaceState(history.state, '', location.pathname + location.hash);
+  }
   const restart = () => {
     if (!practice) store(CHECKPOINT_KEY, null);
     location.href = location.pathname + (practice ? '?state=a' : '');
