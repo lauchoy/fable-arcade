@@ -29,7 +29,7 @@ The costs below belong to the source bundle. They are not costs of this rebuild.
 | 4 | 11 | Comb | 90 min | $20.14 | Guide honey into the jar |
 | 5 | 7 | Many hands | 110 min | $17.00 | Send eight helpers to work |
 | 6 | 8 | The seed | 110 min | $23.31 | Help a tree through five seasons |
-| 7 | 5 | The fast lens | 110 min | $27.13 | Focus the ray fan and open the section |
+| 7 | 5 | The fast lens | 110 min | $27.13 | Capture two specimens and earn a bench certificate |
 | 8 | 6 | The crystal tumbler | 110 min | $35.53 | Match three light angles |
 | 9 | 2 | The cork gallery | 150 min | $11.39 | Hit fifteen plates |
 | 10 | 9 | Shareware, 1996 | 150 min | $37.62 | Draw, play, and print a sprite |
@@ -46,7 +46,8 @@ The costs below belong to the source bundle. They are not costs of this rebuild.
 - Other shared modules implement distinct game rules. The JSON `game` sections are minimal export contracts, not the full gameplay.
 - `assets/sdk.js`: existing audio and progress methods. The new games do not use its old Canvas boot path.
 - `assets/67js`: local browser engine, license, and third-party notices.
-- `server/server.mjs`: unchanged Node HTTP server and SQLite WAL progress store.
+- `server/server.mjs`: standalone Node HTTP server and SQLite WAL progress store.
+- `api/progress-service.mjs`: Vercel Node Function with pooled Postgres storage and the same HTTP handlers as SQLite.
 
 All game modules and scenes load from the same origin. There is no runtime engine CDN.
 The host requests Google Fonts. Sound stays off until the player enables it.
@@ -81,7 +82,8 @@ Scores come from the browser. Do not use this service for prize competitions.
 
 Each clear earns stars based on play time after the first input. The three-star
 targets for tiers I–IV are 30, 45, 60, and 90 seconds. A clear within twice the
-target earns two stars. A slower clear earns one. Your record keeps your best
+target earns two stars. A slower clear earns one. The Fast Lens instead awards
+stars for exposure quality, with no time limit. Your record keeps your best
 star award, including awards from older clears.
 
 ### Capacity and hosting
@@ -90,9 +92,31 @@ Static files can use a CDN. The new engine adds about 4 MB before compression, p
 The old few-hundred-KB estimate no longer applies.
 Run the API on a persistent Node host with a writable volume. Set `PORT` and `DATA_DIR`.
 SQLite uses one process. It is not a multi-region or highly available service.
-Vercel uses `npm run build:static` to publish the browser runtime from `dist/`.
-The static deployment saves progress in the current browser only; it does not offer restore codes or shared scores.
+Connect Neon with a separate database branch per Vercel Preview. Set Preview's `DATABASE_URL` to the pooled URL for that branch; never point it at Production.
+The Vercel build applies `migrations/001_progress.sql` automatically on Preview when `DATABASE_URL` is set, using the same URL as the API. Production builds skip the migration unless explicitly enabled.
+The build then runs `npm run build:static -- --sync` to publish the browser runtime from `dist/`. Vercel serves `/api/*` separately.
+The catalog keeps progress in the browser if the API is unavailable.
+Stats and leaderboards can use the CDN cache; individual progress responses never use it.
+`npm run build:static` without `--sync` still builds a standalone site that does not call the API.
 The Node/SQLite server still supports synced progress when run separately. Vercel's ephemeral filesystem cannot hold its database.
+
+#### Production progress schema
+
+After getting approval, but before merging the synced build into the Production branch:
+
+1. In Vercel → `lauchoys-projects` → `fable-arcade` → Settings → Environment Variables, add `MIGRATE_PRODUCTION=1` for **Production only**.
+2. Merge the synced build. Its first Production build uses the project's existing pooled `DATABASE_URL` and applies the schema before publishing the site. Check for `Production progress migration applied.` in that deployment's build log. A migration failure fails the build rather than publishing it.
+3. Remove `MIGRATE_PRODUCTION` from Vercel once the migration succeeds, so later Production builds skip it.
+
+The build does not need to export or reveal the database URL. The schema transaction only creates missing tables and indexes, so it is safe to rerun. Without the schema, progress, stats and leaderboard requests return 503; the catalog keeps saves on this device and hides cloud restore and top scores until sync is available.
+
+To migrate existing progress, stop writes to SQLite before the final import and point `DATABASE_URL` at the migrated Postgres database:
+
+```sh
+node scripts/import-progress.mjs /path/to/progress.sqlite
+```
+
+You can rerun the import. It preserves SQLite's historical score maxima and replaces Postgres documents only when the SQLite timestamp is newer.
 Regenerate the catalog's WebP images from the PNGs with `sh scripts/encode-posters.sh` (FFmpeg with libwebp).
 
 The fresh 2026-11-13 load test stored 100,000 player records with zero errors.
@@ -118,9 +142,13 @@ npm run test:probe
 npm run test:completion
 npm run test:smoke
 npm run test:static
+npm run test:migrate
 npm run test:e2e
 npm run test:load
 ```
+
+Set `TEST_DATABASE_URL` to a local Postgres database with permission to create databases, then run `npm run test:progress`.
+The test creates and removes its own database and checks both HTTP backends, concurrent writes, rollback and SQLite import.
 
 Browser tests launch throwaway local servers and SQLite data.
 The probe saves screenshots in `test-results/67js`. The E2E suite saves them in `/tmp/fable-arcade-shots`.
