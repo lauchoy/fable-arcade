@@ -11,7 +11,7 @@ export async function importProgress(file, pool) {
     let imported = 0;
     for (const player of players.iterate()) {
       await transaction(pool, async client => {
-        await upsertPlayer(client, player);
+        await upsertPlayer(client, player, { replaceOnTie: false });
         await upsertScores(client, player.id, scores.all(player.id));
       });
       imported++;

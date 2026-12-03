@@ -100,7 +100,7 @@ To migrate existing progress, stop writes to SQLite before the final import and 
 node scripts/import-progress.mjs /path/to/progress.sqlite
 ```
 
-You can rerun the import. It preserves SQLite's historical score maxima and does not replace newer Postgres documents.
+You can rerun the import. It preserves SQLite's historical score maxima and replaces Postgres documents only when the SQLite timestamp is newer.
 Regenerate the catalog's WebP images from the PNGs with `sh scripts/encode-posters.sh` (FFmpeg with libwebp).
 
 The fresh 2026-11-13 load test stored 100,000 player records with zero errors.

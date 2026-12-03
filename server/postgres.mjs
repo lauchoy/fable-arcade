@@ -23,13 +23,14 @@ export async function transaction(pool, run) {
   } finally { client.release(discard); }
 }
 
-export async function upsertPlayer(client, { id, doc, updated_at, synced_at }) {
+export async function upsertPlayer(client, { id, doc, updated_at, synced_at }, { replaceOnTie = true } = {}) {
   const result = await client.query(`
     INSERT INTO players (id, doc, updated_at, synced_at) VALUES ($1, $2, $3, $4)
     ON CONFLICT (id) DO UPDATE SET doc = EXCLUDED.doc, updated_at = EXCLUDED.updated_at, synced_at = EXCLUDED.synced_at
-    WHERE players.updated_at <= EXCLUDED.updated_at
+    WHERE players.updated_at < EXCLUDED.updated_at
+       OR ($5::boolean AND players.updated_at = EXCLUDED.updated_at)
     RETURNING id
-  `, [id, doc, updated_at, synced_at]);
+  `, [id, doc, updated_at, synced_at, replaceOnTie]);
   return result.rowCount > 0;
 }
 

@@ -139,10 +139,13 @@ try {
   await db.query('TRUNCATE scores, players');
   const sqlite = path.join(dataDir, 'progress.sqlite');
   assert.equal(await importProgress(sqlite, db), 1);
+  assert.equal((await api('progress/' + id)).doc.games.delphi.best, 2);
+  const cloud = await put(api, id, { updatedAt: latest.updatedAt, games: { delphi: { best: 9 } } });
+  assert.equal(cloud.newer, true);
   assert.equal(await importProgress(sqlite, db), 1);
   assert.deepEqual(await api('stats', { cache: publicCache }), expectedStats);
-  assert.equal((await api('progress/' + id)).doc.games.delphi.best, 2);
-  console.log('SQLite import: restore document and historical score maxima preserved on rerun.');
+  assert.deepEqual((await api('progress/' + id)).doc, cloud.doc, 're-import must retain the cloud document on a timestamp tie');
+  console.log('SQLite import: cloud document wins timestamp ties; historical score maxima survive re-import.');
 } finally {
   if (pgServer?.listening) await new Promise(resolve => pgServer.close(resolve));
   if (child && child.exitCode === null) {
