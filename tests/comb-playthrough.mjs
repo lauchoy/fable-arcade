@@ -102,6 +102,11 @@ export async function checkCombRecords(page, touch) {
   assert.equal(await page.locator('#spill-value').textContent(), '0%');
   assert.equal(await page.evaluate(() => Arcade.state('comb').checkpoints.filter(key => key.startsWith('recipe-')).length), 3);
   await page.evaluate(() => {
+    const finish = window.__game.finish;
+    window.__game.finish = () => {
+      document.body.dataset.finishedAgain = 'true';
+      finish();
+    };
     window.addEventListener('arcade:progress', event => {
       if (event.detail.event === 'complete') document.body.dataset.completedAgain = 'true';
     });
@@ -112,6 +117,7 @@ export async function checkCombRecords(page, touch) {
   await page.getByRole('dialog', { name: 'Three jars on the shelf' }).waitFor();
   assert((await page.locator('#end-score').textContent()).includes(harvest.seconds + ' seconds.'));
   assert.equal(await page.evaluate(() => Arcade.state('comb').seconds), harvest.seconds);
+  assert.equal(await page.locator('body').getAttribute('data-finished-again'), null);
   assert.equal(await page.locator('body').getAttribute('data-completed-again'), null);
   if (!touch) await checkHostReplay(page);
   console.log('Comb ' + (touch ? 'touch' : 'desktop') + ': three jars sealed, recap and exhibits checked, only records restored.');

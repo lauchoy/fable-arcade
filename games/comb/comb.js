@@ -34,7 +34,7 @@ export function comb(e) {
     load(s.recipeIndex);
     if (!e.auto) pourButton.focus();
   }, byId('jar-actions'));
-  const next = e.button('Next recipe', advance, byId('jar-actions'));
+  const next = e.button('Next recipe', archived ? showArchivedRecap : advance, byId('jar-actions'));
   const view = e.range('Jar view', 0, 100, 1, 0, setView);
   byId('view-control').append(view.parentElement);
   const restart = byId('restart');
@@ -164,18 +164,23 @@ export function comb(e) {
       if (!e.auto) pourButton.focus();
       return;
     }
+    e.finish();
+    renderRecap();
+  }
+
+  function showArchivedRecap() {
+    e.done = true;
+    byId('end-score').textContent = progress.stars + '/3 stars. ' + e.score + ' points. ' + progress.seconds + ' seconds.';
+    renderRecap();
+  }
+
+  function renderRecap() {
     const recap = byId('recap');
     recap.replaceChildren(...RECIPES.map((recipe, index) => {
       const item = document.createElement('li');
       item.textContent = recipe.name + ': ' + (results[index].clean ? 'Clean pour' : 'Jar filled');
       return item;
     }));
-    if (archived) {
-      e.done = true;
-      byId('end-score').textContent = progress.stars + '/3 stars. ' + e.score + ' points. ' + progress.seconds + ' seconds.';
-    } else {
-      e.finish();
-    }
     showRecap();
   }
 
