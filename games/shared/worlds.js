@@ -60,8 +60,8 @@ export function world(e) {
   let firePointer = null, fireRequested = false;
   const fireButton = document.createElement('button'); fireButton.className = 'touch-fire active'; fireButton.textContent = pin ? 'Charge' : 'Fire';
   fireButton.onpointerdown = event => {
+    if (event.button !== 0 || firePointer !== null) return;
     event.preventDefault();
-    if (firePointer !== null) return;
     firePointer = event.pointerId;
     e.started = true;
     if (!pin) fireRequested = true;

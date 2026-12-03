@@ -187,22 +187,33 @@ async function checkWorldTouchLook(page, touch, id, errors) {
   }
   if (aimed.fired !== before.fired || aimed.charge !== 0) errors.push('canvas drag fired or charged a shot');
 
-  await page.waitForFunction(() => window.__game.state.cooldown === 0);
   const pinball = id === 'under-the-glass';
   const fire = page.getByRole('button', { name: pinball ? 'Charge' : 'Fire', exact: true });
+  const box = await fire.boundingBox();
+  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(center.x, center.y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(center.x - box.width, center.y - box.height);
+  await waitFrames();
+  const held = await state();
+  await page.mouse.up({ button: 'right' });
+  await waitFrames();
+  const afterRightDrag = await state();
+  if (held.charge !== 0 || afterRightDrag.fired !== aimed.fired) errors.push('mouse right-drag from Fire or Charge charged or fired a shot');
+
+  await page.waitForFunction(() => window.__game.state.cooldown === 0);
   if (pinball) {
-    const box = await fire.boundingBox();
-    await dispatch('touchStart', [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }]);
+    await dispatch('touchStart', [center]);
     await page.waitForFunction(() => window.__game.state.charge > 0);
-    if ((await state()).fired !== aimed.fired) errors.push('Charge fired before release');
+    if ((await state()).fired !== afterRightDrag.fired) errors.push('Charge fired before release');
     await dispatch('touchEnd', []);
   } else {
     await fire.tap();
   }
   await waitFrames();
   const fired = await state();
-  if (fired.fired !== aimed.fired + 1) errors.push('Fire or Charge did not shoot exactly once');
-  if (fired.aim.some((v, i) => Math.abs(v - aimed.aim[i]) > 1e-9)) errors.push('Fire or Charge moved camera aim');
+  if (fired.fired !== afterRightDrag.fired + 1) errors.push('Fire or Charge did not shoot exactly once');
+  if (fired.aim.some((v, i) => Math.abs(v - afterRightDrag.aim[i]) > 1e-9)) errors.push('Fire or Charge moved camera aim');
 }
 
 async function responsiveTest(browser, g) {
