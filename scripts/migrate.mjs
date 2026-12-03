@@ -9,9 +9,15 @@ async function applyMigration(url) {
   finally { await pool.end(); }
 }
 
-export async function migratePreview(env = process.env, migrate = applyMigration) {
+export async function migrateBuild(env = process.env, migrate = applyMigration) {
   if (env.VERCEL_ENV === 'production') {
-    console.log('Progress migration skipped: never run migrations on Production builds.');
+    if (env.MIGRATE_PRODUCTION !== '1') {
+      console.log('Progress migration skipped: Production migration was not approved.');
+      return;
+    }
+    if (!env.DATABASE_URL) throw new Error('Production migration requires DATABASE_URL.');
+    await migrate(env.DATABASE_URL);
+    console.log('Production progress migration applied.');
     return;
   }
   if (env.VERCEL_ENV !== 'preview') {
@@ -27,23 +33,11 @@ export async function migratePreview(env = process.env, migrate = applyMigration
   console.log('Preview progress migration applied.');
 }
 
-export async function migrateProduction(args, env = process.env, migrate = applyMigration) {
-  if (args.length !== 1 || args[0] !== '--confirm-production' || env.VERCEL_ENV !== 'production') {
-    throw new Error('Production migration requires --confirm-production and VERCEL_ENV=production.');
-  }
-  if (!env.DATABASE_URL) throw new Error('Production migration requires DATABASE_URL.');
-  await migrate(env.DATABASE_URL);
-  console.log('Production progress migration applied.');
-}
-
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const args = process.argv.slice(2);
-  const target = args.length ? 'Production' : 'Preview';
-  try {
-    if (args.length) await migrateProduction(args);
-    else await migratePreview();
-  } catch {
-    console.error(target + ' progress migration failed. Check the environment, confirmation, database connection and schema permissions.');
+  try { await migrateBuild(); }
+  catch {
+    const target = process.env.VERCEL_ENV === 'production' ? 'Production' : 'Preview';
+    console.error(target + ' progress migration failed. Check DATABASE_URL, database connectivity and schema permissions.');
     process.exitCode = 1;
   }
 }

@@ -92,7 +92,7 @@ The old few-hundred-KB estimate no longer applies.
 Run the API on a persistent Node host with a writable volume. Set `PORT` and `DATA_DIR`.
 SQLite uses one process. It is not a multi-region or highly available service.
 Connect Neon with a separate database branch per Vercel Preview. Set Preview's `DATABASE_URL` to the pooled URL for that branch; never point it at Production.
-The Vercel build applies `migrations/001_progress.sql` only on Preview, using the same `DATABASE_URL` as the API. It skips Preview without that URL and never migrates on a Production build.
+The Vercel build applies `migrations/001_progress.sql` automatically on Preview when `DATABASE_URL` is set, using the same URL as the API. Production builds skip the migration unless explicitly enabled.
 The build then runs `npm run build:static -- --sync` to publish the browser runtime from `dist/`. Vercel serves `/api/*` separately.
 The catalog keeps progress in the browser if the API is unavailable.
 Stats and leaderboards can use the CDN cache; individual progress responses never use it.
@@ -101,23 +101,13 @@ The Node/SQLite server still supports synced progress when run separately. Verce
 
 #### Production progress schema
 
-Before deploying the synced build to Production for the first time, get approval to apply the schema.
-From the repository root with dependencies installed and the Vercel CLI signed in to the `lauchoys-projects` team, run:
+After getting approval, but before merging the synced build into the Production branch:
 
-```sh
-migration_script="$PWD/scripts/migrate.mjs"
-migration_dir="$(mktemp -d)" && (
-  unset DATABASE_URL
-  vercel --cwd "$migration_dir" --scope lauchoys-projects env run --project fable-arcade -e production -- \
-    env VERCEL_ENV=production node "$migration_script" --confirm-production
-)
-```
+1. In Vercel → `lauchoys-projects` → `fable-arcade` → Settings → Environment Variables, add `MIGRATE_PRODUCTION=1` for **Production only**.
+2. Merge the synced build. Its first Production build uses the project's existing pooled `DATABASE_URL` and applies the schema before publishing the site. Check for `Production progress migration applied.` in that deployment's build log. A migration failure fails the build rather than publishing it.
+3. Remove `MIGRATE_PRODUCTION` from Vercel once the migration succeeds, so later Production builds skip it.
 
-The empty working directory and unset local `DATABASE_URL` keep local values from overriding the Vercel value.
-This command uses the same pooled `DATABASE_URL` as the API and does not save it to an env file.
-Wait for `Production progress migration applied.` before deploying.
-The migration only creates missing tables and indexes under a transaction lock, so it can run before the deploy and is safe to rerun.
-Without the schema, progress, stats and leaderboard requests return 503. The catalog keeps saves on this device and hides cloud restore and top scores until sync is available.
+The build does not need to export or reveal the database URL. The schema transaction only creates missing tables and indexes, so it is safe to rerun. Without the schema, progress, stats and leaderboard requests return 503; the catalog keeps saves on this device and hides cloud restore and top scores until sync is available.
 
 To migrate existing progress, stop writes to SQLite before the final import and point `DATABASE_URL` at the migrated Postgres database:
 

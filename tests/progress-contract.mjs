@@ -175,7 +175,7 @@ try {
   const sqlite = path.join(dataDir, 'progress.sqlite');
   assert.equal(await importProgress(sqlite, db), 1);
   assert.equal((await api('progress/' + id)).doc.games.delphi.best, 2);
-  const cloud = await put(api, id, { updatedAt: latest.updatedAt, games: { delphi: { best: 9 } } });
+  const cloud = await put(api, id, { updatedAt: latest.updatedAt, games: { delphi: { completed: true, best: 9 } } });
   assert.equal(cloud.newer, true);
   assert.equal(await importProgress(sqlite, db), 1);
   assert.deepEqual(await api('stats', { cache: publicCache }), expectedStats);
