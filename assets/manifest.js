@@ -88,8 +88,8 @@
       logline: 'A cut-crystal glass holds amber liquid and one clear ice sphere. Move the light. Caustics move across the stone.',
       prompt: 'Four views. Sharp facets. Spectra at the cut edges. Condensation on the glass.',
       tech: '67.js WebGL2, refractive glass, four views',
-      controls: 'Use the light slider or arrow keys. Press Space to turn the ice. Press 1 to 4 for views.',
-      goal: 'Match the three light marks.',
+      controls: 'Use the slider or arrow keys to aim. Turn the ice with Space. Press 1 to 4 for views.',
+      goal: 'Match the light and ice to save three settings.',
       palette: { bg: '#11100e', ink: '#efe7d6', accent: '#c98a35', accent2: '#8ba9bb' }
     },
     {
@@ -98,8 +98,8 @@
       logline: 'A cork gun fires at three rows of targets. The corks drop with distance. Each plate falls when you hit it.',
       prompt: 'Three rounds. You get more points for far targets and ricochets. A flip counter shows the score. Bulbs light on the prize shelf.',
       tech: '67.js WebGL2, cork ballistics, moving plates',
-      controls: 'Move the pointer to aim. Click to fire.',
-      goal: 'Hit all fifteen plates.',
+      controls: 'Click to shoot, or use arrows and Space. On touch, aim then tap Fire.',
+      goal: 'Clear three rounds before you run out of corks.',
       palette: { bg: '#22253f', ink: '#f6e6c8', accent: '#e8a13c', accent2: '#c9534c' }
     },
     {
@@ -115,11 +115,11 @@
     {
       id: 'under-the-glass', original: 1, rank: 11, tier: 'IV', minutes: 150, cost: 33.18,
       title: 'Under the glass', subtitle: 'A shooter inside a pinball table',
-      logline: 'You stand on a pinball playfield. Hold the plunger to charge it. Fire steel balls at drop targets. Hold each lit ring.',
-      prompt: 'Three areas. Drop targets, bumpers, spinners and flippers. A chrome ball is the hazard. You have three credits.',
+      logline: 'Drop plates, bank shots off the rails, and time the upper bumper. Hold each lit ring to clear the range.',
+      prompt: 'Three stations. Three credits each. This device saves your station. Restore codes carry records, not the active run.',
       tech: '67.js WebGL2, first-person movement, bouncing balls',
-      controls: 'Press W A S D to walk. Use the mouse or arrow keys to look. Hold the left button, then release to fire.',
-      goal: 'Drop all targets. Hold each of the three rings.',
+      controls: 'Aim with drag or arrow keys. Walk with WASD or Move forward. Hold Space or Charge, then release.',
+      goal: 'Clear all three rings. Finish without a drain for three stars.',
       palette: { bg: '#171016', ink: '#f3e3c4', accent: '#e0692f', accent2: '#54b3c4' }
     },
     {
