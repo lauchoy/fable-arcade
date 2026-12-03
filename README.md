@@ -79,14 +79,21 @@ The server caps documents at 32 KB. It accepts known game IDs and clamps numbers
 The last write wins by timestamp. Record scores and stars cannot decrease.
 Scores come from the browser. Do not use this service for prize competitions.
 
+Each clear earns stars based on play time after the first input. The three-star
+targets for tiers I–IV are 30, 45, 60, and 90 seconds. A clear within twice the
+target earns two stars. A slower clear earns one. Your record keeps your best
+star award, including awards from older clears.
+
 ### Capacity and hosting
 
 Static files can use a CDN. The new engine adds about 4 MB before compression, plus scene data and images.
 The old few-hundred-KB estimate no longer applies.
 Run the API on a persistent Node host with a writable volume. Set `PORT` and `DATA_DIR`.
 SQLite uses one process. It is not a multi-region or highly available service.
-Vercel can host the frontend with an API rewrite. Its ephemeral filesystem cannot hold this SQLite service.
-No deployment has been performed.
+Vercel uses `npm run build:static` to publish the browser runtime from `dist/`.
+The static deployment saves progress in the current browser only; it does not offer restore codes or shared scores.
+The Node/SQLite server still supports synced progress when run separately. Vercel's ephemeral filesystem cannot hold its database.
+Regenerate the catalog's WebP images from the PNGs with `sh scripts/encode-posters.sh` (FFmpeg with libwebp).
 
 The fresh 2026-11-13 load test stored 100,000 player records with zero errors.
 It measured 100,000 writes in 7.914 seconds, about 12,636 per second.
@@ -110,6 +117,7 @@ node tests/scene-logic.mjs
 npm run test:probe
 npm run test:completion
 npm run test:smoke
+npm run test:static
 npm run test:e2e
 npm run test:load
 ```
@@ -127,6 +135,8 @@ Static checks and the strict copy audit passed with zero flags.
 
 ## Test URLs
 
+To try The Tile River, run `npm start` and open [the game](http://localhost:8080/games/tile-river/index.html?seed=7).
+
 - `?auto=1`: play through the normal rules with a bot.
 - `?t=4.2`: freeze the animation clock without recording progress.
 - `?seed=7`: select the puzzle seed.
@@ -142,7 +152,7 @@ There are no Cycles bakes, path-traced runtime scenes, or skinned soldiers.
 The crystal light streaks illustrate caustics; they are not traced physical caustics.
 The lens uses Snell-law rays through thirteen surfaces and seven elements.
 The films use short task-driven sequences, not full-length cinematic timelines.
-The river has six route puzzles. The named bridge, lock, whirlpool, and two-face levels do not yet implement all distinct source mechanics.
+The river teaches bridges, tide locks, one-way whirlpools, and two-face tiles across six walls, then combines them on the final wall.
 Product pages do not contain every source section. The gallery uses fifteen plates, not the full source round and prize mechanisms.
 The squad uses procedural animation, not tactical cover AI.
 

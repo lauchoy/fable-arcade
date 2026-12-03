@@ -7,8 +7,10 @@
   "scripts": {
     "start": "node server/server.mjs",
     "dev": "node server/server.mjs",
+    "build:static": "node scripts/build-static.mjs",
     "check": "node tests/check.mjs",
     "test:smoke": "node tests/smoke.mjs",
+    "test:static": "npm run build:static && node tests/static.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "test:load": "node tests/load.mjs",
     "test:copy": "node tests/copy-audit.mjs",
