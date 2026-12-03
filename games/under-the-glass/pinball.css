@@ -96,3 +96,18 @@ dialog#end[open] { display: block; }
   .lanes, .legend { display: none; }
   .dock { padding: 6px 9px; }
 }
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .hud { inset: 12px 12px auto; }
+  .tools { inset: 12px 12px auto auto; }
+  .dock {
+    bottom: 12px;
+    left: 12px;
+    width: min(330px, calc(50% - 32px));
+    padding: 8px;
+  }
+  .lanes, .legend { display: none; }
+  #controls button { padding-inline: 8px; font-size: 12px; }
+  #charge-button { min-width: 64px; }
+  .charge-readout { min-width: 42px; }
+}
