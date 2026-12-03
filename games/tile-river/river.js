@@ -2,7 +2,8 @@ import { SIZE, INLET, OUTLET, DIRECTIONS, WALLS, channels, normalizeSeed, startB
 
 const EDGES = [[100, 50], [50, 100], [0, 50], [50, 0]];
 const LOCATION = i => 'row ' + (Math.floor(i / SIZE) + 1) + ', column ' + (i % SIZE + 1);
-const POINTS = Array.from({ length: SIZE ** 2 }, (_, i) => [(i % SIZE - 2) * 1.16, (2 - Math.floor(i / SIZE)) * 1.16]);
+const TILE_PITCH = 1.16;
+const POINTS = Array.from({ length: SIZE ** 2 }, (_, i) => [(i % SIZE - 2) * TILE_PITCH, (2 - Math.floor(i / SIZE)) * TILE_PITCH]);
 const LABELS = { straight: 'Straight', bend: 'Bend', bridge: 'Bridge', lock: 'Lock', whirlpool: 'Whirlpool', 'two-face': 'Two-face' };
 
 function line([a, b]) {
@@ -71,6 +72,9 @@ export function river(e) {
   const grid = get('tiles'), boat = get('boat'), flow = get('flow'), nudge = get('nudge');
   const tiles = [], steps = [];
   let cursor = INLET, trace;
+  let boardSnapshot, boardKey, publishedBoard, canvasBoard = false;
+  const boardResize = new ResizeObserver(resizeBoardCanvas);
+  window.addEventListener('pagehide', () => boardResize.disconnect(), { once: true });
   for (let y = 0; y < SIZE; y++) {
     const row = document.createElement('div'); row.role = 'row'; grid.append(row);
     for (let x = 0; x < SIZE; x++) {
@@ -118,6 +122,47 @@ export function river(e) {
   }
   e.hide('boat');
 
+  function resizeBoardCanvas() {
+    const { width, height } = grid.getBoundingClientRect();
+    if (!width || !height) return;
+    const gap = parseFloat(getComputedStyle(grid).columnGap);
+    const worldHeight = height * SIZE * TILE_PITCH / (width + gap);
+    const distance = worldHeight / (2 * Math.tan(e.recipe.camera.fov * Math.PI / 360));
+    e.camera = { ...e.recipe.camera, eye: [0, 0, distance] };
+    resizeStage();
+  }
+  function resizeStage() {
+    e.w = e.canvas.clientWidth;
+    e.h = e.canvas.clientHeight;
+    e.renderer.resize();
+  }
+  function setCanvasBoard(enabled) {
+    if (canvasBoard === enabled) return;
+    canvasBoard = enabled;
+    grid.toggleAttribute('data-canvas-board', enabled);
+    if (enabled) {
+      grid.prepend(e.canvas);
+      resizeBoardCanvas();
+      boardResize.observe(grid);
+    } else {
+      boardResize.disconnect();
+      document.body.prepend(e.canvas);
+      resizeStage();
+    }
+  }
+  function publishBoard(wet) {
+    if (publishedBoard === s.board && boardSnapshot.level === s.level) return;
+    publishedBoard = s.board;
+    const cells = s.board.tiles.map(({ type, rotation, face }, index) => Object.freeze({
+      type, rotation, face, wet: wet[index].size > 0, wetLanes: Object.freeze([...wet[index]].sort((a, b) => a - b)),
+    }));
+    const next = Object.freeze({ size: SIZE, level: s.level, high: s.board.high, cells: Object.freeze(cells) });
+    const key = JSON.stringify(next);
+    if (key === boardKey) return;
+    boardKey = key;
+    boardSnapshot = next;
+    window.dispatchEvent(new CustomEvent('tileriver:board', { detail: next }));
+  }
   function moveCursor(i) {
     tiles[cursor].tabIndex = -1;
     cursor = i;
@@ -253,6 +298,7 @@ export function river(e) {
     e.status(`Wall ${s.level + 1}/${WALLS.length} · ${s.moves} moves · ${s.hints} hints`);
     voyage.textContent = s.sailed ? (s.level === WALLS.length - 1 ? 'See results' : 'Next wall') : 'Sail boat';
     voyage.disabled = trace.stop !== null || s.sailing !== null;
+    publishBoard(wet);
   }
   function loadWall() {
     get('wall-title').textContent = WALLS[s.level].name;
@@ -307,9 +353,10 @@ export function river(e) {
       }
     }
   }
+  window.tileRiver = Object.freeze({ getBoard: () => boardSnapshot, setCanvasBoard: enabled => setCanvasBoard(Boolean(enabled)) });
   loadWall();
   e.update = () => {
-    e.camera = { ...e.recipe.camera, eye: [0, 0, 10.8 * Math.max(1, e.h / e.w)] };
+    if (!canvasBoard) e.camera = { ...e.recipe.camera, eye: [0, 0, 10.8 * Math.max(1, e.h / e.w)] };
     if (e.frozen || e.done) return;
     if (e.pressed.has('KeyU')) undoMove();
     if (e.pressed.has('KeyH')) showHint();
