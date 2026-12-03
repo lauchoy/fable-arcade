@@ -87,7 +87,7 @@ export async function boot(id, setup) {
       env.done = true;
       const seconds = Math.round(env.elapsed);
       const target = THREE_STAR_SECONDS[entry.tier];
-      const stars = seconds <= target ? 3 : seconds <= target * 2 ? 2 : 1;
+      const stars = env.elapsed <= target ? 3 : env.elapsed <= target * 2 ? 2 : 1;
       Arcade.complete(id, { score: env.score, stars, seconds });
       document.querySelector('#end').hidden = false;
       document.querySelector('#end-score').textContent = stars + '/3 stars. ' + env.score + ' points. ' + seconds + ' seconds.';
