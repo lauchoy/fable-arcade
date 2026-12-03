@@ -1,0 +1,207 @@
+/* Verifies boot() optional asset loader hook and .glb serving. Run: node tests/scene-asset-loader.mjs */
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const PORT = 8098;
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'fable-asset-loader-'));
+const GLB_DIR = path.join(ROOT, 'test-results');
+const GLB_FILE = path.join(GLB_DIR, 'sample-asset-loader.glb');
+const ASSET_ID = 'a'.repeat(64);
+
+function buildMinimalGlb() {
+  const positions = new Float32Array([0, 0, 0, 0.5, 0, 0, 0, 0.5, 0]);
+  const normals = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]);
+  const indices = new Uint16Array([0, 1, 2]);
+  const binLen = Math.ceil((positions.byteLength + normals.byteLength + indices.byteLength) / 4) * 4;
+  const bin = Buffer.alloc(binLen);
+  Buffer.from(positions.buffer).copy(bin, 0);
+  Buffer.from(normals.buffer).copy(bin, positions.byteLength);
+  Buffer.from(indices.buffer).copy(bin, positions.byteLength + normals.byteLength);
+
+  const gltf = {
+    asset: { version: '2.0' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'sample_mesh', mesh: 0 }],
+    meshes: [{
+      name: 'sample_mesh',
+      primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material: 0 }]
+    }],
+    materials: [{
+      name: 'sample_mat',
+      pbrMetallicRoughness: { baseColorFactor: [0.85, 0.35, 0.2, 1], metallicFactor: 0.1, roughnessFactor: 0.6 }
+    }],
+    buffers: [{ byteLength: bin.byteLength }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: positions.byteLength, target: 34962 },
+      { buffer: 0, byteOffset: positions.byteLength, byteLength: normals.byteLength, target: 34962 },
+      { buffer: 0, byteOffset: positions.byteLength + normals.byteLength, byteLength: indices.byteLength, target: 34963 }
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [0.5, 0.5, 0] },
+      { bufferView: 1, componentType: 5126, count: 3, type: 'VEC3' },
+      { bufferView: 2, componentType: 5123, count: 3, type: 'SCALAR' }
+    ]
+  };
+
+  const jsonRaw = Buffer.from(JSON.stringify(gltf), 'utf8');
+  const jsonPad = (4 - (jsonRaw.length % 4)) % 4;
+  const jsonBuf = Buffer.concat([jsonRaw, Buffer.alloc(jsonPad, 0x20)]);
+  const totalLen = 12 + 8 + jsonBuf.length + 8 + bin.length;
+  const out = Buffer.alloc(totalLen);
+  out.writeUInt32LE(0x46546C67, 0); // glTF
+  out.writeUInt32LE(2, 4);
+  out.writeUInt32LE(totalLen, 8);
+  out.writeUInt32LE(jsonBuf.length, 12);
+  out.writeUInt32LE(0x4E4F534A, 16); // JSON
+  jsonBuf.copy(out, 20);
+  const binChunkOffset = 20 + jsonBuf.length;
+  out.writeUInt32LE(bin.length, binChunkOffset);
+  out.writeUInt32LE(0x004E4942, binChunkOffset + 4); // BIN\0
+  bin.copy(out, binChunkOffset + 8);
+  return out;
+}
+
+fs.mkdirSync(GLB_DIR, { recursive: true });
+fs.writeFileSync(GLB_FILE, buildMinimalGlb());
+
+const server = spawn(process.execPath, ['server/server.mjs'], {
+  cwd: ROOT,
+  env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DATA_DIR },
+  stdio: 'pipe'
+});
+let stderr = '';
+server.stderr.on('data', d => { stderr += d; });
+
+let browser;
+try {
+  for (let i = 0; i < 60; i++) {
+    try { if ((await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok) break; } catch {}
+    await new Promise(r => setTimeout(r, 100));
+  }
+
+  // 1. Verify server serves .glb with model/gltf-binary
+  const glbRes = await fetch(`http://127.0.0.1:${PORT}/test-results/sample-asset-loader.glb`);
+  assert.equal(glbRes.status, 200, 'server must serve .glb files');
+  assert.equal(glbRes.headers.get('content-type'), 'model/gltf-binary');
+
+  browser = await chromium.launch({ headless: true });
+
+  // 2. Verify existing games boot unchanged without an asset loader
+  for (const id of ['many-hands', 'the-seed', 'delphi']) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.goto(`http://127.0.0.1:${PORT}/games/${id}/index.html?t=1`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__arcadeEnv?.frame > 0, null, { timeout: 25000 });
+    const info = await page.evaluate(() => ({
+      frame: window.__arcadeEnv.frame,
+      error: window.__arcadeEnv.error || null,
+      assets: window.__arcadeEnv.assets
+    }));
+    assert.deepEqual(errors, [], `${id}: unexpected errors`);
+    assert(info.frame > 0, `${id}: expected rendered frames`);
+    assert.equal(info.error, null, `${id}: unexpected runtime error`);
+    assert.equal(info.assets, null, `${id}: expected null assets when no loader is passed`);
+    await page.close();
+  }
+
+  // 3. Verify boot() with a per-game async GLB asset loader (both callback and { loadAssets } forms)
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(`http://127.0.0.1:${PORT}/games/many-hands/index.html?t=1`, { waitUntil: 'load' });
+  await page.waitForFunction(() => window.__arcadeEnv?.frame > 0, null, { timeout: 25000 });
+
+  const result = await page.evaluate(async ({ assetId }) => {
+    window.__arcadeEnv.dispose();
+    const { boot } = await import('/games/shared/scene-runtime.js');
+    const { loadGltf } = await import('/assets/67js/gltf.js');
+
+    let disposedCount = 0;
+    const loaderArgs = {};
+    async function loadSample(recipe, ctx) {
+      loaderArgs.hasNodes = Array.isArray(recipe.nodes) && recipe.nodes.length > 0;
+      loaderArgs.id = ctx.id;
+      loaderArgs.hasEntry = Boolean(ctx.entry?.title);
+      loaderArgs.hasParams = ctx.params instanceof URLSearchParams;
+      const glb = await loadGltf('/test-results/sample-asset-loader.glb');
+      const origDispose = glb.dispose;
+      glb.dispose = () => { disposedCount++; origDispose?.(); };
+      const helper = recipe.nodes.find(n => n.id === 'helper-0');
+      helper.asset = { id: assetId };
+      return new Map([[`${assetId}:0`, glb]]);
+    }
+
+    // Callback form
+    const env1 = await boot('many-hands', env => {
+      env.set('helper-0', { translation: [1.25, 0.5, -0.5] });
+    }, loadSample);
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const inspected1 = env1.scene.inspect();
+    const hasPart1 = env1.scene.parts.some(p => p.name === 'helper-0/0');
+    const frame1 = env1.frame;
+    const error1 = env1.error || null;
+    env1.dispose();
+    const disposedAfter1 = disposedCount;
+
+    // Options-object form
+    const env2 = await boot('many-hands', () => {}, { loadAssets: loadSample });
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const inspected2 = env2.scene.inspect();
+    env2.dispose();
+    const disposedAfter2 = disposedCount;
+
+    // Invalid return type check
+    let invalidError = null;
+    try {
+      await boot('many-hands', () => {}, async () => ({ notAMap: true }));
+    } catch (e) {
+      invalidError = e.name + ': ' + e.message;
+    }
+
+    return {
+      loaderArgs,
+      assets1: inspected1.assets,
+      hasPart1,
+      frame1,
+      error1,
+      disposedAfter1,
+      assets2: inspected2.assets,
+      disposedAfter2,
+      invalidError
+    };
+  }, { assetId: ASSET_ID });
+
+  assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);
+  assert.deepEqual(result.loaderArgs, { hasNodes: true, id: 'many-hands', hasEntry: true, hasParams: true });
+  assert.equal(result.assets1?.length, 1);
+  assert.equal(result.assets1[0].node, 'helper-0');
+  assert.equal(result.assets1[0].assetId, ASSET_ID);
+  assert.equal(result.assets1[0].parts, 1);
+  assert.deepEqual(result.assets1[0].materials, ['sample_mat']);
+  assert.equal(result.hasPart1, true, 'expanded GLB part helper-0/0 must be in scene.parts');
+  assert(result.frame1 > 0, 'scene with GLB asset must render frames');
+  assert.equal(result.error1, null, 'scene with GLB asset must not error during render');
+  assert.equal(result.disposedAfter1, 1, 'env.dispose() must dispose decoded GLB assets');
+  assert.equal(result.assets2?.length, 1, 'options object { loadAssets } must also load GLB assets');
+  assert.equal(result.disposedAfter2, 2);
+  assert.match(result.invalidError || '', /^TypeError:/);
+
+  console.log('Scene asset loader tests passed: .glb MIME, 3 existing games unchanged, GLB decode/mount/transform/dispose via boot() callback & options.');
+} catch (err) {
+  console.error(err, stderr);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  server.kill('SIGTERM');
+  fs.rmSync(GLB_FILE, { force: true });
+  fs.rmSync(DATA_DIR, { recursive: true, force: true });
+}

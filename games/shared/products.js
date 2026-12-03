@@ -1,5 +1,4 @@
 import { clamp, mix, quat } from './scene-runtime.js';
-import { optics, FILM_Z } from './optics.js';
 
 export function delphi(e) {
   const s = e.state; s.scanned = []; s.questions = []; s.section = 0;
@@ -111,59 +110,5 @@ function productViews(e, target, radius) {
     const p = presets[view - 1], r = view === 4 ? radius * 0.6 : radius;
     e.camera = { eye: [target[0] + (p[0] * Math.cos(yaw) + p[2] * Math.sin(yaw)) * r,
       target[1] + p[1] * r, target[2] + (p[2] * Math.cos(yaw) - p[0] * Math.sin(yaw)) * r], target, fov: 38 };
-  };
-}
-
-export function fastLens(e) {
-  const s = e.state; s.aperture = 0.1; s.focus = 0.18; s.cut = e.params.get('view') === '3'; s.stable = 0;
-  const ap = e.range('Close the iris', 0, 1, 0.01, s.aperture, v => { s.aperture = v; });
-  const focus = e.range('Focus', 0, 1, 0.01, s.focus, v => { s.focus = v; });
-  const cut = e.button('Show section', () => { s.cut = !s.cut; cut.textContent = s.cut ? 'Close section' : 'Show section'; });
-  const views = productViews(e, [0, 1.4, 0], 3.2);
-  e.panel('<p>Close the iris. Set the focus. Open the section to check the rays at the blue sensor.</p>');
-  const segments = [...e.base.keys()].filter(n => /^ray-/.test(n)).length / 13;
-  let cached = '';
-  e.update = dt => {
-    if (e.keys.has('KeyA')) s.aperture = clamp(s.aperture + dt * 0.45, 0, 1);
-    if (e.keys.has('KeyS')) s.aperture = clamp(s.aperture - dt * 0.45, 0, 1);
-    if (e.keys.has('KeyF')) s.focus = (s.focus + dt * 0.2) % 1;
-    if (e.pressed.has('KeyX')) cut.click();
-    if (e.auto) {
-      s.aperture = mix(s.aperture, 0.78, Math.min(1, dt * 3));
-      s.focus = mix(s.focus, 0.5, Math.min(1, dt * 2));
-      if (e.t > 2 && !s.cut) cut.click();
-    }
-    ap.value = s.aperture; focus.value = s.focus;
-    views();
-    if (s.cut) e.camera = { eye: [0.2, 3.1, 6.7], target: [0.2, 1.4, 0], fov: 37 };
-    const result = optics(s.focus, s.aperture); s.optics = { blur: result.blur, live: result.live, blocked: result.blocked, inside: result.inside };
-    const signature = [s.focus.toFixed(4), s.aperture.toFixed(4), s.cut].join(':');
-    if (cached !== signature) {
-      cached = signature;
-      e.set('barrel', { translation: [0, 1.4 + (s.cut ? 1.2 : 0), 0] });
-      for (let i = 0; i < 9; i++) e.set('blade-' + i, { translation: [0, 0.8 - s.aperture * 0.45, 0] });
-      for (let i = 0; i < 7; i++) {
-        const p = [...e.base.get('element-' + i).translation];
-        if (i < 2) p[0] -= s.focus * 0.44;
-        e.set('element-' + i, { translation: p });
-      }
-      result.rays.forEach((ray, i) => {
-        for (let j = 0; j < segments; j++) {
-          const id = 'ray-' + i + '-' + j, a = ray.pts[j], b = ray.pts[j + 1];
-          if (!a || !b || !s.cut) { e.hide(id); continue; }
-          const ax = (a[0] - 0.5) * 2.2, ay = 1.4 + a[1] * 2.6;
-          const bx = (b[0] - 0.5) * 2.2, by = 1.4 + b[1] * 2.6;
-          e.set(id, { translation: [(ax + bx) / 2, (ay + by) / 2, 0],
-            scale: [Math.hypot(bx - ax, by - ay), 0.009, 0.009], rotation: quat([0, 0, 1], Math.atan2(by - ay, bx - ax)) });
-        }
-      });
-      e.set('detector', { translation: [(FILM_Z - 0.5) * 2.2, 1.4, 0] });
-    }
-    if (s.aperture > 0.7) e.mark('iris');
-    if (result.inside) e.mark('focus');
-    if (s.cut) e.mark('section');
-    if (result.inside && s.cut && !e.done && (e.started || e.auto)) s.stable += dt; else s.stable = 0;
-    e.status('Sensor spread ' + (result.blur * 1000).toFixed(2) + ' mm. ' + result.live + ' rays reach the sensor.');
-    if (s.stable >= 1) e.finish();
   };
 }
