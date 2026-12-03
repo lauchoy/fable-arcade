@@ -149,3 +149,26 @@ test('board hook publishes rendering state and preserves accessible controls ove
   await page.evaluate(() => window.tileRiver.setCanvasBoard(false));
   assert.equal(await tile(12).locator('svg').isVisible(), true);
 });
+
+test('the board hook lists wet bridge lanes in channel order', async t => {
+  const board = startBoard(1, 7);
+  const { tiles } = board;
+  for (const [a, b] of [[10, 0], [5, 2], [6, 1], [7, 3], [18, 9]]) {
+    [tiles[a], tiles[b]] = [tiles[b], tiles[a]];
+  }
+  for (const [index, rotation] of [[10, 1], [5, 3], [6, 0], [7, 0], [17, 2], [18, 1], [13, 0]]) {
+    tiles[index].rotation = rotation;
+  }
+  assert.deepEqual(traceRiver(board).wet.filter(step => step.index === 12).map(step => step.lane), [1, 0]);
+
+  const context = await play(t);
+  const page = await context.newPage();
+  await page.goto(base);
+  await page.evaluate(board => {
+    localStorage.setItem('fable-arcade.tile-river.v1.' + Arcade.player().id + '.7',
+      JSON.stringify({ version: 1, level: 1, moves: 0, hints: 0, elapsed: 0, sailed: false, board }));
+  }, board);
+  await page.goto(base + '/games/tile-river/index.html?seed=7');
+  await page.getByRole('grid', { name: 'The bridge' }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.tileRiver.getBoard().cells[12].wetLanes), [0, 1]);
+});

@@ -154,7 +154,7 @@ export function river(e) {
     if (publishedBoard === s.board && boardSnapshot.level === s.level) return;
     publishedBoard = s.board;
     const cells = s.board.tiles.map(({ type, rotation, face }, index) => Object.freeze({
-      type, rotation, face, wet: wet[index].size > 0, wetLanes: Object.freeze([...wet[index]]),
+      type, rotation, face, wet: wet[index].size > 0, wetLanes: Object.freeze([...wet[index]].sort((a, b) => a - b)),
     }));
     const next = Object.freeze({ size: SIZE, level: s.level, high: s.board.high, cells: Object.freeze(cells) });
     const key = JSON.stringify(next);
