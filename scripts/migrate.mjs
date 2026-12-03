@@ -3,9 +3,12 @@ import { pathToFileURL } from 'node:url';
 import { createPool } from '../server/postgres.mjs';
 
 async function applyMigration(url) {
-  const sql = await readFile(new URL('../migrations/001_progress.sql', import.meta.url), 'utf8');
   const pool = createPool(url);
-  try { await pool.query(sql); }
+  try {
+    for (const file of ['001_progress.sql', '002_progress_rate_limits.sql']) {
+      await pool.query(await readFile(new URL('../migrations/' + file, import.meta.url), 'utf8'));
+    }
+  }
   finally { await pool.end(); }
 }
 

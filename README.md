@@ -93,22 +93,24 @@ The old few-hundred-KB estimate no longer applies.
 Run the API on a persistent Node host with a writable volume. Set `PORT` and `DATA_DIR`.
 SQLite uses one process. It is not a multi-region or highly available service.
 Connect Neon with a separate database branch per Vercel Preview. Set Preview's `DATABASE_URL` to the pooled URL for that branch; never point it at Production.
-The Vercel build applies `migrations/001_progress.sql` automatically on Preview when `DATABASE_URL` is set, using the same URL as the API. Production builds skip the migration unless explicitly enabled.
+The Vercel build applies `migrations/001_progress.sql` and `002_progress_rate_limits.sql` automatically on Preview when `DATABASE_URL` is set, using the same URL as the API. Production builds skip the migrations unless explicitly enabled.
 The build then runs `npm run build:static -- --sync` to publish the browser runtime from `dist/`. Vercel serves `/api/*` separately.
 The catalog keeps progress in the browser if the API is unavailable.
 Stats and leaderboards can use the CDN cache; individual progress responses never use it.
 `npm run build:static` without `--sync` still builds a standalone site that does not call the API.
 The Node/SQLite server still supports synced progress when run separately. Vercel's ephemeral filesystem cannot hold its database.
 
+Vercel allows up to 300 progress reads and 600 writes per client IP per minute, and 180 writes per restore code per minute. Limits are shared across instances through Postgres. A blocked request returns `429` with `Retry-After`; public stats and leaderboards do not use these buckets. Both servers cap a progress request body at 32 KiB. Vercel clamps new reported scores to a per-game plausibility ceiling; it does not verify play or rewrite old scores. The local SQLite server keeps its existing rate thresholds and score limits.
+
 #### Production progress schema
 
-After getting approval, but before merging the synced build into the Production branch:
+After getting approval, but before merging a change that requires a new schema in Production (including the rate-limit table):
 
 1. In Vercel → `lauchoys-projects` → `fable-arcade` → Settings → Environment Variables, add `MIGRATE_PRODUCTION=1` for **Production only**.
 2. Merge the synced build. Its first Production build uses the project's existing pooled `DATABASE_URL` and applies the schema before publishing the site. Check for `Production progress migration applied.` in that deployment's build log. A migration failure fails the build rather than publishing it.
 3. Remove `MIGRATE_PRODUCTION` from Vercel once the migration succeeds, so later Production builds skip it.
 
-The build does not need to export or reveal the database URL. The schema transaction only creates missing tables and indexes, so it is safe to rerun. Without the schema, progress, stats and leaderboard requests return 503; the catalog keeps saves on this device and hides cloud restore and top scores until sync is available.
+The build does not need to export or reveal the database URL. The schema transactions only create missing tables and indexes, so they are safe to rerun. Without the base schema, database-backed endpoints return 503; without only the rate-limit table, progress reads and writes return 503. The catalog keeps saves on this device and hides cloud restore and top scores until sync is available.
 
 To migrate existing progress, stop writes to SQLite before the final import and point `DATABASE_URL` at the migrated Postgres database:
 
