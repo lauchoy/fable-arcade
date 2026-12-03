@@ -102,6 +102,10 @@ export async function playPinball(page, { touch = false, capture = async () => {
         await aim(yaw, pitch);
         if (area === 1 && i === 0) {
           await wait(() => document.querySelector('#aim-guide').dataset.aim === 'bounce');
+          assert(await page.locator('#aim-path').evaluate(path => {
+            const end = path.getPointAtLength(path.getTotalLength());
+            return end.x > 0 && end.x < innerWidth && end.y > 0 && end.y < innerHeight;
+          }), 'the intended bank path ends inside the viewport');
           await capture('bank');
         }
         if (area === 2) await capture('bumper');

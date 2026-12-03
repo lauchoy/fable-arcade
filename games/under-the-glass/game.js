@@ -291,7 +291,7 @@ function range(e) {
     const active = STATIONS[s.area];
     const eye = world([s.player[0], EYE_HEIGHT, s.player[2]]);
     const facing = direction(s.yaw, s.pitch);
-    e.camera = { eye, target: eye.map((v, i) => v + facing[i]), fov: e.w / e.h < 0.8 ? 88 : 72 };
+    e.camera = { eye, target: eye.map((v, i) => v + facing[i]), fov: e.w / e.h < 0.8 ? 108 : 72 };
     const weapon = world([s.player[0] + Math.cos(s.yaw) * 0.28 + facing[0] * 0.45,
       EYE_HEIGHT - 0.29, s.player[2] + Math.sin(s.yaw) * 0.28 + facing[2] * 0.45]);
     e.set('weapon', { translation: weapon });
