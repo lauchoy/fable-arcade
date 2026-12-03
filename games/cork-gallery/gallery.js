@@ -7,9 +7,9 @@ const AIM_LIMIT = 0.03;
 const PLATE_LIFT = PLATE_RADIUS + 0.06;
 const COUNTER_GUN = [2.6, 0.53, 1.15];
 
-function readRecord() {
+function readRecord(key) {
   try {
-    const record = JSON.parse(localStorage.getItem(RECORD_KEY));
+    const record = JSON.parse(localStorage.getItem(key));
     if (record && Number.isFinite(record.accuracy) && Number.isFinite(record.streak) && PRIZES[record.prize] !== undefined) return record;
   } catch { /* storage is optional */ }
   return { accuracy: 0, streak: 0, prize: 0 };
@@ -34,7 +34,8 @@ export function gallery(e) {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const touch = matchMedia('(any-pointer: coarse)').matches;
   let aim = [0.5, 0.5], activeTouch = null, width = 0, height = 0, recoil = 0, next = null, lastPhase;
-  let record = readRecord();
+  const recordKey = `${RECORD_KEY}.${Arcade.player().id}`;
+  let record = readRecord(recordKey);
 
   function makeTarget(id, round = -1) {
     const [x, y, z] = e.base.get('target-' + id).translation;
@@ -179,9 +180,9 @@ export function gallery(e) {
       const stats = runStats(s);
       const prize = prizeFor(stats, s.retries);
       if (!e.auto) {
-        record = readRecord();
+        record = readRecord(recordKey);
         record = { accuracy: Math.max(stats.accuracy, record.accuracy), streak: Math.max(stats.streak, record.streak), prize: Math.max(prize, record.prize) };
-        try { localStorage.setItem(RECORD_KEY, JSON.stringify(record)); } catch { /* storage is optional */ }
+        try { localStorage.setItem(recordKey, JSON.stringify(record)); } catch { /* storage is optional */ }
         refreshRecord();
       }
       s.roundScores.forEach((points, i) => e.mark('round-' + (i + 1), points));

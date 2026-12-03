@@ -91,6 +91,46 @@ export async function verifyStreak(page) {
   console.log('Cork Gallery hit → miss → hit: streak 1 → 0 → 1; points 110 → 110 → 220.');
 }
 
+async function finishWith(page, stats) {
+  await page.bringToFront();
+  await page.evaluate(stats => Object.assign(window.__game.state, stats, { phase: 'won' }), stats);
+  await page.getByRole('heading', { name: 'Game cleared', exact: true }).waitFor();
+}
+
+export async function verifyConcurrentRecords(page) {
+  const other = await page.context().newPage();
+  try {
+    await other.goto(page.url());
+    await other.waitForFunction(() => window.__game?.frame > 0);
+    await finishWith(other, { fired: 15, hits: 15, bestStreak: 15 });
+    await finishWith(page, { fired: 20, hits: 15, bestStreak: 5 });
+    await page.reload();
+    await page.waitForFunction(() => window.__game?.frame > 0);
+    assert.equal(await page.locator('#cabinet-record').textContent(), 'Best: 100% · 15 streak');
+    assert.equal(await page.locator('#rosette.earned').count(), 1);
+    console.log('Cork Gallery records: a lower finish in an older tab preserves the best stats and brass rosette.');
+  } finally {
+    await other.close();
+  }
+}
+
+export async function verifyProfileRecords(page) {
+  const original = await page.evaluate(() => Arcade.player().id);
+  await finishWith(page, { fired: 15, hits: 15, bestStreak: 15 });
+  const restore = async id => {
+    assert(await page.evaluate(id => Arcade.setPlayerId(id), id));
+    await page.reload();
+    await page.waitForFunction(() => window.__game?.frame > 0);
+  };
+  await restore('CORKPROFILE2');
+  assert.equal(await page.locator('#cabinet-record').textContent(), 'Clear without retries');
+  assert.equal(await page.locator('#rosette.earned').count(), 0);
+  await restore(original);
+  assert.equal(await page.locator('#cabinet-record').textContent(), 'Best: 100% · 15 streak');
+  assert.equal(await page.locator('#rosette.earned').count(), 1);
+  console.log('Cork Gallery records: restoring another profile hides the first profile’s records; switching back restores them.');
+}
+
 async function playPractice(page, touch) {
   const point = await locationFor(page, 2);
   const before = await state(page);
@@ -196,6 +236,8 @@ async function record(browser, base, dir, mode) {
     await page.goto(base + pagePath);
     await page.waitForFunction(() => window.__game?.frame > 2);
     if (mode === 'streak') await verifyStreak(page);
+    else if (mode === 'concurrent-records') await verifyConcurrentRecords(page);
+    else if (mode === 'profile-records') await verifyProfileRecords(page);
     else if (mode === 'loss-retry') await playLossRetry(page, shot);
     else if (mode.startsWith('before')) await shot('initial');
     else await playCorkGallery(page, touch, shot);

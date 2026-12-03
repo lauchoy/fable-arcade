@@ -8,7 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
 import { WALLS, suggest } from '../games/tile-river/board.js';
-import { playCorkGallery, verifyStreak } from './cork-gallery.mjs';
+import { playCorkGallery, verifyConcurrentRecords, verifyProfileRecords, verifyStreak } from './cork-gallery.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.E2E_PORT || 8091);
@@ -271,6 +271,8 @@ async function playGame(browser, g) {
       await firstButton(); await p2.mouse.move(640, 200);
     } else if (['many-hands', 'the-seed'].includes(g.id)) await firstButton();
     else if (g.id === 'cork-gallery') {
+      await verifyConcurrentRecords(p2);
+      await verifyProfileRecords(p2);
       await verifyStreak(p2);
       await p2.reload();
       await p2.waitForFunction(() => window.__game?.frame > 2);
