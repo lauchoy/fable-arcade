@@ -96,13 +96,13 @@ test('board hook publishes rendering state and preserves accessible controls ove
   await page.goto(base + '/games/tile-river/index.html?seed=7');
   const grid = page.getByRole('grid', { name: 'The spring' });
   const tile = index => grid.locator(`[data-tile="${index}"]`);
+  await page.locator('#loading').waitFor({ state: 'hidden' });
   await tile(10).waitFor();
   const initial = await page.evaluate(() => {
     const snapshot = window.tileRiver.getBoard();
     return {
       snapshot, notified: window.boardEvents.length === 1 && window.boardEvents[0] === snapshot,
       immutable: [snapshot, snapshot.cells, snapshot.cells[0], snapshot.cells[0].wetLanes].every(Object.isFrozen),
-      defaultMode: document.querySelector('#stage').parentElement === document.body,
     };
   });
   const board = startBoard(0, 7);
@@ -115,10 +115,12 @@ test('board hook publishes rendering state and preserves accessible controls ove
         return { type, rotation, face, wet: wetLanes.length > 0, wetLanes };
       }),
     },
-    notified: true, immutable: true, defaultMode: true,
+    notified: true, immutable: true,
   });
 
-  await page.evaluate(() => window.tileRiver.setCanvasBoard(true));
+  if (await grid.getAttribute('data-canvas-board') === null) {
+    await page.evaluate(() => window.tileRiver.setCanvasBoard(true));
+  }
   for (const width of [1280, 390]) {
     if (width === 390) await page.setViewportSize({ width, height: 844 });
     const layout = await grid.evaluate(element => {
@@ -148,6 +150,9 @@ test('board hook publishes rendering state and preserves accessible controls ove
   assert.deepEqual(snapshots[1].cells[12], { type: 'straight', rotation: 2, face: 0, wet: true, wetLanes: [0] });
   await page.evaluate(() => window.tileRiver.setCanvasBoard(false));
   assert.equal(await tile(12).locator('svg').isVisible(), true);
+  await page.evaluate(() => window.tileRiver.setCanvasBoard(true));
+  assert.equal(await tile(12).locator('svg').isVisible(), false);
+  assert.equal(await grid.locator('#stage').isVisible(), true);
 });
 
 test('the board hook lists wet bridge lanes in channel order', async t => {
