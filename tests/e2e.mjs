@@ -231,6 +231,50 @@ async function responsiveTest(browser, g) {
   return { id: g.id, errors };
 }
 
+async function keyboardFocusTest(browser) {
+  const errors = [];
+  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  try {
+    await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
+    const tabPastCatalog = async () => {
+      await page.locator('.play-btn').last().focus();
+      await page.keyboard.press('Tab');
+      return page.evaluate(() => document.getElementById('drawer').contains(document.activeElement));
+    };
+    if (await tabPastCatalog()) errors.push('Tab focused the initially closed progress drawer');
+
+    const progress = page.locator('#progressBtn');
+    await progress.focus();
+    await page.keyboard.press('Space');
+    if (!await page.locator('#closeDrawer:focus').count()) errors.push('opening Progress did not focus Close progress');
+    await page.keyboard.press('Tab');
+    if (!await page.locator('#copyCode:focus').count()) errors.push('Tab could not reach Copy in the open progress drawer');
+    await page.keyboard.press('Escape');
+    if (!await page.locator('#progressBtn:focus').count()) errors.push('closing Progress did not restore focus to its opener');
+    if (await tabPastCatalog()) errors.push('Tab focused the progress drawer after it closed');
+
+    await page.locator('[data-play="crystal-tumbler"]').click();
+    const cabinet = page.frameLocator('#gameFrame');
+    const body = cabinet.locator('body');
+    await page.waitForFunction(() => document.getElementById('gameFrame').contentWindow.__game?.frame > 0, null, { timeout: 45000 });
+    const iceAngle = () => body.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve(window.__game.state.ice))));
+    const initialAngle = await iceAngle();
+    await cabinet.getByRole('button', { name: 'Restart', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    if (!await cabinet.locator('#sound:focus').count()) errors.push('Tab did not focus the cabinet sound button');
+    await page.keyboard.press('Space');
+    if (!await cabinet.getByRole('button', { name: 'Mute sound', exact: true }).count()) errors.push('Space did not activate the focused cabinet button');
+    const focusedAngle = await iceAngle();
+    if (focusedAngle !== initialAngle) errors.push('Space on a focused cabinet button also triggered the gameplay shortcut');
+
+    await cabinet.locator('#sound').blur();
+    await page.keyboard.press('Space');
+    if (await iceAngle() <= focusedAngle) errors.push('Space outside a cabinet button did not trigger the gameplay shortcut');
+  } catch (e) { errors.push(String(e.message || e).split('\n')[0]); }
+  await page.close();
+  return { id: 'keyboard-focus', errors, completed: !errors.length };
+}
+
 async function hostAndApiTest(browser) {
   const out = { cards: 0, iframeGame: false, hostCleared: false, sync: false, restore: false, api: false, errors: [] };
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -337,6 +381,9 @@ try {
   for (const g of sample) mobile.push(await responsiveTest(browser, g));
   console.log('390px checks: ' + mobile.map(m => `${m.id}:${m.errors.length ? 'FAIL' : 'ok'}`).join('  '));
   if (!ids) {
+    const keyboard = await keyboardFocusTest(browser);
+    console.log('\nKeyboard focus: ' + (keyboard.completed ? 'PASS' : '\n- ' + keyboard.errors.join('\n- ')));
+    results.push(keyboard);
     const host = await hostAndApiTest(browser);
     console.log('\nHost + sync: ' + JSON.stringify(host, null, 2));
     if (host.errors.length) { console.log('Host problems:\n- ' + host.errors.join('\n- ')); }
