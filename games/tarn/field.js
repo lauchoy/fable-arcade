@@ -32,20 +32,25 @@ export function holdField(elapsed, dt, match) {
   return match.strength === 'match' && match.position ? Math.min(HOLD_SECONDS, elapsed + dt) : 0;
 }
 
-export function peakScale(strength, position, [px, py, pz], dome, profile, lift) {
+export function peakScales(strength, position, spikes, dome, profile, lift) {
   const x = position % 3 - 1, y = Math.floor(position / 3) - 1;
-  const distance = (px - 0.55 * (x + y)) ** 2 + (pz - 0.55 * (y - x)) ** 2;
-  let scale = 0.11 + strength * 0.018 * Math.exp(-distance * 1.3);
+  const mx = 0.55 * (x + y), mz = 0.55 * (y - x);
   const [dx, dy, dz] = dome.translation;
   const [rx, ry, rz] = dome.scale;
-  const center = Math.hypot((px - dx) / rx, (pz - dz) / rz);
-  for (const [radius, height] of profile) {
-    if (height <= 0) continue;
-    const edge = center + radius / Math.min(rx, rz);
-    const glass = dy + lift + ry * Math.sqrt(Math.max(0, 1 - edge ** 2));
-    scale = Math.min(scale, (glass - py - 0.04) / height);
-  }
-  return Math.max(0, scale);
+  let fieldScale = 1;
+  const scales = spikes.map(({ translation: [px, py, pz] }) => {
+    const distance = (px - mx) ** 2 + (pz - mz) ** 2;
+    const scale = 0.11 + strength * 0.018 * Math.exp(-distance * 1.3);
+    const center = Math.hypot((px - dx) / rx, (pz - dz) / rz);
+    for (const [radius, height] of profile) {
+      if (height <= 0) continue;
+      const edge = center + radius / Math.min(rx, rz);
+      const glass = dy + lift + ry * Math.sqrt(Math.max(0, 1 - edge ** 2));
+      fieldScale = Math.min(fieldScale, (glass - py - 0.04) / (height * scale));
+    }
+    return scale;
+  });
+  return scales.map(scale => scale * Math.max(0, fieldScale));
 }
 
 export function readSetup(value, partCount) {

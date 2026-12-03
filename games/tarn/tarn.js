@@ -1,4 +1,4 @@
-import { BAND_RADIUS, FINISHES, HOLD_SECONDS, POSITIONS, TARGETS, holdField, matchField, movePosition, peakScale, readSetup } from './field.js';
+import { BAND_RADIUS, FINISHES, HOLD_SECONDS, POSITIONS, TARGETS, holdField, matchField, movePosition, peakScales, readSetup } from './field.js';
 import { PARTS, wave } from './story.js';
 
 const STORAGE_KEY = 'fable-arcade.tarn.setup.v1';
@@ -44,9 +44,8 @@ function speakerScene(e) {
     const field = strength + ':' + position + ':' + cover;
     if (field !== lastField) {
       lastField = field;
-      for (const { id, translation } of spikes) {
-        e.set(id, { scale: [1, peakScale(strength, position, translation, dome, profile, cover), 1] });
-      }
+      const scales = peakScales(strength, position, spikes, dome, profile, cover);
+      spikes.forEach(({ id }, i) => e.set(id, { scale: [1, scales[i], 1] }));
     }
     e.set('dome', { translation: [0, cover, 0] });
     e.set('coil', { translation: [0, 0.6 + coil, 0] });

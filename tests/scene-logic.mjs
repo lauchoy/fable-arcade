@@ -4,7 +4,7 @@ import { WALLS, startBoard, traceRiver, suggest, playMove, readRun } from '../ga
 import { moveCircle, circleBlocked, segmentBox } from '../games/shared/worlds.js';
 import { optics } from '../games/shared/optics.js';
 import tarnScene from '../games/tarn/scene.json' with { type: 'json' };
-import { POSITIONS, TARGETS, holdField, matchField, movePosition, peakScale, readSetup } from '../games/tarn/field.js';
+import { POSITIONS, TARGETS, holdField, matchField, movePosition, peakScales, readSetup } from '../games/tarn/field.js';
 import { PARTS, wave } from '../games/tarn/story.js';
 import { ROUNDS, advanceRange, aimFor, createRange, launch, prizeFor, runStats, startRound } from '../games/cork-gallery/range.js';
 import { aimPour, CLEAN_LIMIT, inMouth, landing, newPour, RECIPES, recipeRecord, tickPour } from '../games/comb/pour.js';
@@ -153,16 +153,21 @@ const dome = tarnScene.nodes.find(node => node.id === 'dome-glass');
 const profile = tarnScene.geometries.find(geometry => geometry.id === 'spike').profile;
 const peakHeight = Math.max(...profile.map(([, height]) => height));
 const apex = dome.translation[1] + dome.scale[1];
+const spikes = tarnScene.nodes.filter(node => node.id.startsWith('spike-'));
 for (const [position] of POSITIONS.entries()) {
-  for (const { translation } of tarnScene.nodes.filter(node => node.id.startsWith('spike-'))) {
+  const closed = peakScales(100, position, spikes, dome, profile, 0);
+  for (const [i, { translation }] of spikes.entries()) {
     const [x, y, z] = translation;
-    const closed = peakScale(100, position, translation, dome, profile, 0);
-    const tip = y + peakHeight * closed;
+    const tip = y + peakHeight * closed[i];
     const glass = dome.translation[1] + dome.scale[1] * Math.sqrt(1 - (x / dome.scale[0]) ** 2 - (z / dome.scale[2]) ** 2);
     assert(tip < apex && tip <= glass - 0.039, 'every closed tip clears the glass at full strength');
   }
 }
-assert(peakScale(100, 4, [0, 0.88, 0], dome, profile, 2) > 1.9, 'an open dome keeps the original peak response');
+assert(peakScales(100, 4, [{ translation: [0, 0.88, 0] }], dome, profile, 2)[0] > 1.9, 'an open dome keeps the original peak response');
+for (const lift of [0, 2]) {
+  const scales = peakScales(positionTarget.strength, positionTarget.position, spikes, dome, profile, lift);
+  assert.equal(spikes[scales.indexOf(Math.max(...scales))].id, 'spike-2', 'the tallest peak stays nearest the top-right magnet');
+}
 console.log('Tarn dome clearance passed: all nine magnet cells at maximum strength.');
 console.log('Tarn logic passed: visible band limits, dual field match, hold reset, direction bounds, settings and signal pairs.');
 
