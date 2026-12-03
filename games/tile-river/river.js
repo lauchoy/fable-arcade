@@ -49,7 +49,7 @@ export function river(e) {
   const saveKey = persistent && 'fable-arcade.tile-river.v1.' + Arcade.player().id + '.' + seed;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let resumed = null;
-  if (e.params.has('r')) {
+  if (e.params.has('r') && window.frameElement?.id === 'gameFrame') {
     removeSave();
     const url = new URL(location.href);
     url.searchParams.delete('r');

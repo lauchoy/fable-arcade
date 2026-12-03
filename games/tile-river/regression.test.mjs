@@ -43,6 +43,18 @@ test('arcade Restart starts a fresh run and a later reload resumes it', async t 
   assert.match(await game.locator('#status').innerText(), /^Wall 2\/6/);
 });
 
+test('a standalone restart link cannot delete the saved wall', async t => {
+  const context = await play(t);
+  const page = await context.newPage();
+  const url = base + '/games/tile-river/index.html';
+  await page.goto(url);
+  await openWallTwo(page);
+
+  await page.goto(url + '?r=123');
+  await page.locator('[data-tile="12"]').waitFor();
+  assert.match(await page.locator('#status').innerText(), /^Wall 2\/6/);
+});
+
 test('a stale tab cannot overwrite a cleared or later wall', async t => {
   const context = await play(t);
   const older = await context.newPage(), newer = await context.newPage();
