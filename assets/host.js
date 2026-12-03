@@ -4,6 +4,7 @@
   'use strict';
   var G = window.ARCADE_GAMES, BY = window.ARCADE_BY_ID, TIERS = window.ARCADE_TIERS, A = window.Arcade;
   var KEY = A.PROGRESS_KEY;
+  var localOnly = document.documentElement.dataset.progressMode === 'local';
   function $(id) { return document.getElementById(id); }
   function pad(n) { return String(n).padStart(2, '0'); }
   function fmt(n) { return Number(n || 0).toLocaleString('en-US'); }
@@ -29,14 +30,6 @@
     toast: $('hostToast')
   };
   var state = { filter: 'all', query: '', current: null, dirty: false, syncTimer: null, restoreArmed: false, renderQueued: false, drawerOpener: null };
-  var posters = {};
-
-  /* ---------------- MCP scene review pictures --------------------------- */
-  function buildPosters() {
-    G.forEach(function (g) {
-      posters[g.id] = 'assets/scenes/' + g.id + '.png';
-    });
-  }
 
   /* ---------------- catalog -------------------------------------------- */
   function summary() {
@@ -100,8 +93,10 @@
       for (var i = 0; i < 5; i++) meter += '<i class="' + (i < Math.ceil(g.rank / 13 * 5) ? 'on' : '') + '"></i>';
       var best = s && s.best ? 'Best ' + fmt(s.best) : (s && s.plays ? 'In progress' : 'Not started');
       var stars = s && s.stars ? ' <span class="stars">' + starMarks(s.stars) + '</span>' : '';
+      var poster = 'assets/scenes/' + g.id;
       return '<article class="card' + (cleared ? ' cleared' : '') + '" id="card-' + g.id + '" style="animation-delay:' + (g.rank * 24) + 'ms">' +
-        '<div class="poster-wrap"><img class="poster" alt="Card picture for ' + g.title + '" src="' + posters[g.id] + '">' +
+        '<div class="poster-wrap"><picture><source type="image/webp" srcset="' + poster + '.webp">' +
+        '<img class="poster" alt="Card picture for ' + g.title + '" src="' + poster + '.png" loading="lazy" decoding="async"></picture>' +
         '<span class="card-index">PROMPT ' + pad(g.original) + ' · ' + tierOf(g).name.toUpperCase() + '</span>' +
         '<span class="poster-badge">' + (cleared ? 'Cleared' : 'Rank ' + pad(g.rank)) + '</span></div>' +
         '<div class="card-body"><div class="card-rank"><span>Rank ' + pad(g.rank) + '/13</span><span class="meter">' + meter + '</span></div>' +
@@ -120,7 +115,7 @@
   /* ---------------- progress drawer ------------------------------------ */
   var BADGES = [
     { id: 'first', name: 'First game', desc: 'Clear one game', test: function (s) { return s.cleared >= 1; } },
-    { id: 'cabinet', name: 'Four games', desc: 'Clear four games', test: function (s) { return G.slice(0, 4).every(function (g) { return isCleared(g.id); }); } },
+    { id: 'cabinet', name: 'Four games', desc: 'Clear four games', test: function (s) { return s.cleared >= 4; } },
     { id: 'half', name: 'Six games', desc: 'Clear six games', test: function (s) { return s.cleared >= 6; } },
     { id: 'world', name: 'All large games', desc: 'Clear the three largest games', test: function () { return G.filter(function (g) { return g.tier === 'IV'; }).every(function (g) { return isCleared(g.id); }); } },
     { id: 'gold', name: 'Three stars', desc: 'Get three stars on three games', test: function () { return G.filter(function (g) { return (gs(g.id) || {}).stars === 3; }).length >= 3; } },
@@ -153,7 +148,7 @@
     renderDrawer(summary());
     els.drawer.inert = false; els.drawer.classList.add('open'); els.drawer.setAttribute('aria-hidden', 'false'); els.scrim.hidden = false;
     $('closeDrawer').focus({ preventScroll: true });
-    fetchLeaderboard();
+    if (!localOnly) fetchLeaderboard();
   }
   function closeDrawer() {
     if (state.drawerOpener && els.drawer.contains(document.activeElement)) state.drawerOpener.focus({ preventScroll: true });
@@ -194,6 +189,7 @@
     els.syncText.textContent = text;
   }
   function scheduleSync(ms) {
+    if (localOnly) return;
     state.dirty = true;
     clearTimeout(state.syncTimer);
     state.syncTimer = setTimeout(flushSync, ms === undefined ? 1600 : ms);
@@ -202,6 +198,7 @@
     clearTimeout(state.syncTimer);
     if (!state.dirty || !navigator.onLine) return;
     var d = doc(), id = (d.playerId || A.player().id).toUpperCase();
+    var snapshot = localStorage.getItem(KEY);
     setSync('saving', 'Saving');
     state.dirty = false;
     fetch('/api/progress/' + encodeURIComponent(id), {
@@ -210,13 +207,22 @@
     }).then(function (res) { if (!res.ok) throw new Error('sync ' + res.status); return res.json(); })
       .then(function (out) {
         setSync('synced', 'Synced');
-        if (out && out.doc && out.doc.updatedAt > doc().updatedAt) {
-          localStorage.setItem(KEY, JSON.stringify(out.doc)); render();
+        if (out && out.doc && localStorage.getItem(KEY) === snapshot) {
+          var saved = JSON.stringify(out.doc);
+          if (saved !== snapshot) { localStorage.setItem(KEY, saved); render(); }
         }
       })
       .catch(function () { state.dirty = true; setSync('local', 'Saved on this device'); });
   }
   function bootstrapSync() {
+    if (localOnly) {
+      setSync('local', 'Saved on this device');
+      els.globalStats.textContent = 'This browser keeps your progress';
+      els.footPlayers.textContent = 'Progress on this device';
+      ['playerBtn', 'syncExplanation', 'syncFooter', 'syncProgress'].forEach(function (id) { $(id).hidden = true; });
+      $('localProgressNote').hidden = false;
+      return;
+    }
     var d = doc(), id = (d.playerId || A.player().id).toUpperCase();
     var started = G.some(function (g) { return (d.games[g.id] || {}).plays > 0; });
     fetch('/api/progress/' + encodeURIComponent(id), { cache: 'no-store' })
@@ -328,7 +334,7 @@
       scheduleSync(d.event === 'complete' ? 150 : 1800);
       if (d.event === 'complete') {
         toast((BY[payload.game] ? BY[payload.game].title + ' cleared' : 'Game cleared') + ' · ' + fmt(payload.score || 0) + ' points');
-        fetchStats();
+        if (!localOnly) fetchStats();
       } else if (d.event === 'checkpoint') toast('Milestone saved');
     });
     A.onProgress(function () { scheduleRender(); scheduleSync(1800); });
@@ -337,7 +343,6 @@
     window.addEventListener('online', function () { if (state.dirty) flushSync(); });
   }
 
-  buildPosters();
   wire();
   render();
   bootstrapSync();
