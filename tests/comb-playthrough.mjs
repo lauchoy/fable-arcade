@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+
+export async function playComb(page, touch, shots) {
+  const platform = touch ? 'touch' : 'desktop';
+  const button = name => page.getByRole('button', { name, exact: true });
+  const click = async name => {
+    const control = button(name);
+    if (touch) await control.tap();
+    else await control.press('Enter');
+  };
+  const text = id => page.locator('#' + id).textContent();
+  const wait = (selector, prefix) => page.waitForFunction(
+    ([selector, prefix]) => document.querySelector(selector).textContent.startsWith(prefix),
+    [selector, prefix], { timeout: 20000, polling: 100 });
+  const nudge = direction => touch ? click(direction === 'left' ? '← Left' : 'Right →')
+    : page.keyboard.press(direction === 'left' ? 'ArrowLeft' : 'ArrowRight');
+  const shot = name => page.screenshot({ path: path.join(shots, 'comb-' + platform + '-' + name + '.png') });
+  const checkpoints = () => page.evaluate(() => Arcade.state('comb').checkpoints);
+
+  assert.equal(await text('recipe-title'), 'Clover');
+  await shot('ready');
+
+  const slider = page.getByRole('slider', { name: 'Jar view' });
+  if (!touch) {
+    const canvas = await page.locator('#stage').boundingBox();
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await page.mouse.wheel(0, 120);
+    await page.waitForFunction(() => Number(document.querySelector('#view-control input').value) === 10);
+  } else {
+    await slider.tap();
+  }
+  if (!touch) await slider.press('ArrowRight');
+  const view = Number(await slider.inputValue());
+  assert(touch ? view > 0 : view === 11);
+  assert.equal(await page.evaluate(() => window.__game.state.view), view);
+  assert.equal(await slider.getAttribute('aria-valuetext'), Math.round(view * 3.6) + ' degrees');
+
+  await click('Start pouring');
+  await wait('#status', 'Spilling into the tray');
+  await page.waitForFunction(() => parseInt(document.querySelector('#spill-value').textContent, 10) >= 8);
+  await shot('spill');
+  await click('Pause pour');
+  assert.equal(await text('fill-value'), '0%');
+  await click('Retry jar');
+  assert.equal(await text('spill-value'), '0%');
+
+  for (const [index, name] of ['Clover', 'Orange Blossom', 'Buckwheat'].entries()) {
+    assert.equal(await text('recipe-title'), name);
+    assert.equal(await text('fill-value'), '0%');
+    for (let i = 0; i < 4; i++) await nudge(index === 1 ? 'left' : 'right');
+    await wait('#status', 'Centered');
+    await click('Start pouring');
+    await wait('#status', 'Pouring into the jar');
+    if (!index) await shot('pour');
+    const until = Date.now() + 30000;
+    let status = '';
+    while (Date.now() < until) {
+      status = await text('status');
+      if (status.startsWith('Jar sealed')) break;
+      if (status.startsWith('Spilling')) {
+        const direction = status.includes('Move left') ? 'left' : 'right';
+        await nudge(direction);
+        await page.waitForTimeout(250);
+      } else await page.waitForTimeout(100);
+    }
+    assert(status.startsWith('Jar sealed'), name + ' did not seal: ' + status);
+    assert.equal(await text('fill-value'), '100%');
+    if (index === 0) {
+      assert(status.includes('Clean pour earned'));
+      assert.deepEqual((await checkpoints()).sort(), ['clean-clover', 'recipe-clover']);
+      await button('Clover').waitFor();
+      assert(await button('Clover').isEnabled());
+    }
+    if (index < 2) await click('Next recipe');
+  }
+
+  await click('See harvest recap');
+  const recap = page.getByRole('dialog', { name: 'Three jars on the shelf' });
+  await recap.waitFor();
+  assert.equal(await recap.locator('li').count(), 3);
+  assert.equal(await recap.locator('li').first().textContent(), 'Clover: Clean pour');
+  assert(await page.evaluate(() => Arcade.state('comb').completed));
+  await shot('recap');
+  await click('Explore the exhibits');
+  await click('Orange Blossom');
+  assert.equal(await text('recipe-number'), 'Jar exhibit');
+  assert.equal(await text('recipe-title'), 'Orange Blossom');
+  await shot('exhibit');
+  await page.reload();
+  await page.waitForFunction(() => window.__game?.frame > 0);
+  assert.equal(await text('recipe-title'), 'Buckwheat');
+  assert.equal(await text('fill-value'), '100%');
+  assert.equal(await text('spill-value'), '0%');
+  assert.equal((await checkpoints()).filter(key => key.startsWith('recipe-')).length, 3);
+  console.log('Comb ' + platform + ': three jars sealed, recap and exhibits checked, only records restored.');
+}

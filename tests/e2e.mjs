@@ -7,11 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
+import { playComb } from './comb-playthrough.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.E2E_PORT || 8091);
 const BASE = `http://127.0.0.1:${PORT}`;
 const SHOTS = process.env.E2E_SHOTS || '/tmp/fable-arcade-shots';
+const combVideo = viewport => process.env.COMB_VIDEO ? { recordVideo: { dir: SHOTS, size: viewport } } : {};
 const DATA = process.env.E2E_DATA || '/tmp/fable-arcade-e2e-data';
 const sandbox = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'assets/manifest.js'), 'utf8'), sandbox);
@@ -100,7 +102,8 @@ async function playGame(browser, g) {
 
   // B. A separate page proves the game reacts to real first-second input.
   // (Input in the bot page would disable some games' attract mode.)
-  const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const desktop = { width: 1280, height: 800 };
+  const ctx2 = await browser.newContext({ viewport: desktop, ...(g.id === 'comb' && combVideo(desktop)) });
   const p2 = await ctx2.newPage();
   const inputErrors = [];
   p2.on('pageerror', e => inputErrors.push('pageerror: ' + e.message));
@@ -116,7 +119,7 @@ async function playGame(browser, g) {
     else if (['tarn', 'fast-lens', 'crystal-tumbler'].includes(g.id)) {
       await p2.locator('#controls input').first().fill('0.8');
     } else if (g.id === 'comb') {
-      await firstButton(); await p2.mouse.move(640, 200);
+      await playComb(p2, false, SHOTS);
     } else if (['many-hands', 'the-seed'].includes(g.id)) await firstButton();
     else if (g.id === 'cork-gallery') {
       const p = await p2.evaluate(() => window.__game.project(window.__game.point('target-2').map((v, i) => v + (i === 1 ? 0.4 : 0))));
@@ -148,7 +151,9 @@ async function playGame(browser, g) {
     if (!result.inputOk) errors.push('input page did not start or draw');
   } catch (e) { errors.push('input: ' + String(e.message || e).split('\n')[0].slice(0, 200)); }
   errors.push(...inputErrors);
+  const desktopVideo = g.id === 'comb' && p2.video();
   await ctx2.close();
+  if (desktopVideo) await desktopVideo.saveAs(path.join(SHOTS, 'comb-desktop.webm'));
   result.ms = Date.now() - t0;
   return result;
 }
@@ -169,7 +174,8 @@ async function frozenFrameTest(browser, g) {
 }
 
 async function responsiveTest(browser, g) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  const viewport = { width: 390, height: 844 };
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, hasTouch: true, isMobile: true, ...(g.id === 'comb' && combVideo(viewport)) });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -180,6 +186,7 @@ async function responsiveTest(browser, g) {
     dims = await page.evaluate(() => { const e = window.__arcadeEnv; return e ? { w: e.w, h: e.h, frames: e.frame } : null; });
     if (!dims || dims.w > 400 || dims.frames < 3) errors.push('did not draw at 390px');
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) errors.push('mobile page overflows horizontally');
+    if (g.id === 'comb') await playComb(page, true, SHOTS);
     if (g.id === 'tile-river') {
       const corners = await page.evaluate(() => {
         const e = window.__game;
@@ -203,7 +210,9 @@ async function responsiveTest(browser, g) {
     }
     await page.screenshot({ path: path.join(SHOTS, `${g.id}-mobile.png`) });
   } catch (e) { errors.push(String(e.message)); }
+  const touchVideo = g.id === 'comb' && page.video();
   await ctx.close();
+  if (touchVideo) await touchVideo.saveAs(path.join(SHOTS, 'comb-touch.webm'));
   return { id: g.id, errors };
 }
 
