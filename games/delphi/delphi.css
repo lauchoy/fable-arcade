@@ -1,0 +1,59 @@
+body[data-game="delphi"] .dock{display:flex;flex-direction:column;overflow:hidden;max-width:480px;max-height:66vh}
+body[data-game="delphi"] #status{flex:0 0 auto;margin-bottom:6px}
+.delphi-feedback{flex:0 0 auto;font:12px/1.4 ui-monospace,monospace;color:var(--paper);background:#ffffff12;border-left:2px solid var(--gold);padding:6px 10px;margin:0 0 8px}
+.delphi-scans{flex:0 0 auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 0 8px}
+.delphi-scan-btn{font:11px/1.2 ui-monospace,monospace;padding:6px 8px;min-height:36px;text-align:center}
+.delphi-scan-btn[data-state="found"]{border-color:var(--gold);background:#2d271f}
+.delphi-scan-btn[data-state="done"]{border-color:#8eb897;background:#1d2b22}
+body[data-game="delphi"] #controls{flex:0 0 auto}
+body[data-game="delphi"] #controls button[data-active="true"]{background:#3d3428;border-color:var(--gold)}
+body[data-game="delphi"] #details{flex:1 1 auto;min-height:0;overflow:auto;padding-right:2px}
+.delphi-panel{margin-top:8px}
+.delphi-panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px}
+.delphi-panel-head h3{margin:0;font-weight:400;font-size:18px}
+.delphi-badge{font:10px/1.2 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--gold);border:1px solid var(--line);padding:3px 7px}
+.delphi-intro{margin:4px 0 8px}
+.delphi-note{font:12px/1.45 ui-monospace,monospace;color:var(--gold);margin:8px 0}
+.delphi-evidence{font:12px/1.45 ui-monospace,monospace;background:#ffffff0d;border:1px solid var(--line);padding:7px 10px;margin:8px 0}
+.delphi-choices{display:grid;gap:6px;margin:8px 0}
+.delphi-choice{display:grid;gap:3px;text-align:left;padding:8px 10px;width:100%}
+.delphi-choice.active{border-color:var(--gold);background:#332b20}
+.delphi-choice-label{font:10px/1.2 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--gold)}
+.delphi-choice-text{font-size:13px;line-height:1.4}
+.delphi-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.delphi-primary{border-color:var(--gold);background:#332b20}
+.delphi-ref-btn{font:11px/1.2 ui-monospace,monospace}
+.delphi-reference{font:12px/1.5 ui-monospace,monospace;color:#dfd4c0;border-left:2px solid var(--line);padding:6px 10px;margin:8px 0 0}
+.delphi-tracker{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px}
+.delphi-pill{font:10px/1.3 ui-monospace,monospace;padding:3px 7px;border:1px solid var(--line);color:#d7ccb8}
+.delphi-pill[data-state="ready"]{border-color:var(--gold);color:var(--gold)}
+.delphi-pill[data-state="done"]{border-color:#8eb897;color:#c7e8ce}
+.delphi-answer{font:13px/1.45 Georgia,serif;background:#ffffff0d;border-left:2px solid var(--gold);padding:8px 10px;margin:8px 0}
+.delphi-answer[data-kind="unknown"],.delphi-answer[data-kind="short"]{border-left-color:#c96b59}
+.delphi-prompts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.delphi-prompt{font:11px/1.3 ui-monospace,monospace;text-align:left;padding:6px 10px;min-height:36px}
+.delphi-recap{text-align:left;max-width:520px;margin:0 auto 14px}
+body[data-game="delphi"] .end-card{max-height:88vh;overflow:auto;padding:28px 32px}
+body[data-game="delphi"] .end-card h2{font-size:32px;margin-bottom:12px}
+.delphi-recap-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.delphi-recap-item{display:grid;gap:3px;padding:10px 12px;border:1px solid var(--line);background:#ffffff08}
+.delphi-recap-item strong{font-weight:400;color:var(--gold);font-size:14px}
+.delphi-recap-line{font-size:13px;line-height:1.4}
+.delphi-recap-oracle{font:11px/1.4 ui-monospace,monospace;color:#d7ccb8}
+@media(max-width:600px){
+  body[data-game="delphi"] .dock{max-width:calc(100vw - 24px);max-height:48vh;bottom:56px;padding:9px 11px}
+  body[data-game="delphi"] #status{font-size:11px;margin-bottom:4px}
+  .delphi-feedback{font-size:11px;padding:5px 8px;margin-bottom:6px}
+  .delphi-scans{gap:4px;margin-bottom:6px}
+  .delphi-scan-btn{font-size:10px;padding:4px 5px;min-height:36px}
+  body[data-game="delphi"] #controls button{font-size:11px;padding:5px 8px;min-height:36px}
+  .delphi-panel-head h3{font-size:16px}
+  .end-card{padding:22px 18px;max-height:88vh;overflow:auto}
+}
+@media(max-height:540px){
+  body[data-game="delphi"] .dock{display:block;overflow:auto;max-height:38vh;bottom:48px;padding:8px 10px}
+  body[data-game="delphi"] #details{overflow:visible}
+  .delphi-feedback{position:sticky;top:0;background:#141617f5;z-index:2;font-size:11px;padding:4px 8px;margin-bottom:6px}
+  .delphi-scans{gap:4px;margin-bottom:6px}
+  .delphi-scan-btn,body[data-game="delphi"] #controls button{min-height:32px;padding:4px 6px;font-size:11px}
+}

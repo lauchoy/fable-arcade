@@ -18,8 +18,8 @@
       logline: 'A page for an invented AI lab. A scan line crosses a marble bust. Scan the marks and ask the oracle.',
       prompt: 'A page with research, models, principles and an oracle. The oracle answers in short sentences. The page has carved capitals and Greek key borders.',
       tech: '67.js WebGL2, procedural marble, DOM text',
-      controls: 'Move the pointer to scan. Click the three marks. Ask the oracle three questions.',
-      goal: 'Complete the scan. Ask three questions.',
+      controls: 'Click a glowing mark or use a scan button. Log each finding. Ask the oracle one related question per trail.',
+      goal: 'Complete all three evidence trails.',
       palette: { bg: '#efe9dc', ink: '#1d2730', accent: '#b08436', accent2: '#6f8a96' }
     },
     {

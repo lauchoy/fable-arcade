@@ -1,5 +1,5 @@
 import { boot } from '../shared/scene-runtime.js';
-import { delphi } from '../shared/products.js';
+import { delphi } from './delphi.js';
 
 boot('delphi', delphi).then(() => {
   document.querySelector('#loading').hidden = true;
