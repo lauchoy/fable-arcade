@@ -3,6 +3,9 @@ import { testPinball } from '../games/under-the-glass/range.test.mjs';
 import { WALLS, startBoard, traceRiver, suggest, playMove, readRun } from '../games/tile-river/board.js';
 import { moveCircle, circleBlocked, segmentBox } from '../games/shared/worlds.js';
 import { optics } from '../games/shared/optics.js';
+import tarnScene from '../games/tarn/scene.json' with { type: 'json' };
+import { POSITIONS, TARGETS, holdField, matchField, movePosition, peakScale, readSetup } from '../games/tarn/field.js';
+import { PARTS, wave } from '../games/tarn/story.js';
 import { ROUNDS, advanceRange, aimFor, createRange, launch, prizeFor, runStats, startRound } from '../games/cork-gallery/range.js';
 import { aimPour, CLEAN_LIMIT, inMouth, landing, newPour, RECIPES, recipeRecord, tickPour } from '../games/comb/pour.js';
 import {
@@ -130,6 +133,38 @@ assert.equal(prizeFor({ accuracy: 90, streak: 5 }, 0), 2);
 assert.equal(prizeFor({ accuracy: 75, streak: 3 }, 0), 1);
 assert.equal(prizeFor({ accuracy: 100, streak: 15 }, 1), 0);
 console.log('Cork Gallery logic passed: practice isolation, swept plate hits, streak reset, retry rollback, last-cork win and prizes.');
+
+const strengthTarget = TARGETS[0], positionTarget = TARGETS[2];
+assert.deepEqual(matchField(28, 0, strengthTarget), { strength: 'match', position: true });
+assert.equal(matchField(32, 8, strengthTarget).strength, 'match');
+assert.equal(matchField(27, 4, strengthTarget).strength, 'low');
+assert.equal(matchField(33, 4, strengthTarget).strength, 'high');
+assert.equal(holdField(0.4, 0.2, matchField(85, 4, positionTarget)), 0, 'the second challenge also needs position');
+assert.equal(holdField(0.4, 0.2, matchField(82, 2, positionTarget)), 0, 'correct position alone does not count');
+assert.equal(holdField(0.4, 0.65, matchField(85, 2, positionTarget)), 1);
+assert.equal(movePosition(0, -1, 0), 0, 'left from a corner does not wrap');
+assert.equal(movePosition(movePosition(4, 0, -1), 1, 0), positionTarget.position);
+assert.deepEqual(readSetup({ finish: 1, position: 8, strength: 54, part: 2, compared: true, sound: true, volume: 0 }, PARTS.length),
+  { finish: 1, position: 8, strength: 54, part: 2, compared: true, sound: true, volume: 0 });
+assert.deepEqual(readSetup({ finish: 3, position: 9, strength: '54', part: -1, sound: 'true', volume: -1 }, PARTS.length),
+  { finish: 0, position: 4, strength: 15, part: null, compared: false, sound: false, volume: 55 });
+for (const part of PARTS) assert.notEqual(wave(part.cycles[0], part.amplitude?.[0]), wave(part.cycles[1], part.amplitude?.[1]));
+const dome = tarnScene.nodes.find(node => node.id === 'dome-glass');
+const profile = tarnScene.geometries.find(geometry => geometry.id === 'spike').profile;
+const peakHeight = Math.max(...profile.map(([, height]) => height));
+const apex = dome.translation[1] + dome.scale[1];
+for (const [position] of POSITIONS.entries()) {
+  for (const { translation } of tarnScene.nodes.filter(node => node.id.startsWith('spike-'))) {
+    const [x, y, z] = translation;
+    const closed = peakScale(100, position, translation, dome, profile, 0);
+    const tip = y + peakHeight * closed;
+    const glass = dome.translation[1] + dome.scale[1] * Math.sqrt(1 - (x / dome.scale[0]) ** 2 - (z / dome.scale[2]) ** 2);
+    assert(tip < apex && tip <= glass - 0.039, 'every closed tip clears the glass at full strength');
+  }
+}
+assert(peakScale(100, 4, [0, 0.88, 0], dome, profile, 2) > 1.9, 'an open dome keeps the original peak response');
+console.log('Tarn dome clearance passed: all nine magnet cells at maximum strength.');
+console.log('Tarn logic passed: visible band limits, dual field match, hold reset, direction bounds, settings and signal pairs.');
 
 const [clover, orange, buckwheat] = RECIPES;
 assert(clover.opening > orange.opening && orange.opening > buckwheat.opening);

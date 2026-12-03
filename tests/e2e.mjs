@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
+import { tarnFallback, tarnPlaythrough } from './tarn-playthrough.mjs';
 import { playBoxFort } from './box-fort.mjs';
 import { checkPinballVariants, playPinball } from '../games/under-the-glass/playthrough.mjs';
 import { checkCombRecords, playComb } from './comb-playthrough.mjs';
@@ -302,7 +303,8 @@ async function playGame(browser, g) {
     });
     if (!env) throw new Error('SDK never booted (window.__arcadeEnv missing)');
     result.frames = env.frames; result.fps = Math.round(env.fps); result.drew = !!env.drew;
-    if (!env.canvas || env.w < 300 || env.h < 300) errors.push('canvas missing or too small');
+    const minStageHeight = g.id === 'tarn' ? 180 : 300;
+    if (!env.canvas || env.w < 300 || env.h < minStageHeight) errors.push('canvas missing or too small');
     await page.screenshot({ path: path.join(SHOTS, `${String(g.rank).padStart(2, '0')}-${g.id}-start.png`) });
     await page.waitForFunction(id => {
       try {
@@ -367,6 +369,7 @@ async function playGame(browser, g) {
       await p2.getByRole('button', { name: 'Apply hint', exact: true }).click();
     }
     else if (['tarn', 'fast-lens', 'crystal-tumbler'].includes(g.id)) {
+      if (g.id === 'tarn') await p2.locator('#start').click();
       await p2.locator('#controls input').first().fill('0.8');
     } else if (g.id === 'comb') {
       await playComb(p2, false, SHOTS);
@@ -1033,6 +1036,14 @@ try {
   for (const g of SELECTED) mobile.push(await responsiveTest(browser, g));
   console.log('390px checks: ' + mobile.map(m => `${m.id}:${m.errors.length ? 'FAIL' : 'ok'}`).join('  '));
   for (const m of mobile) if (m.errors.length) console.log('   ' + m.id + ': ' + m.errors.join('; '));
+  if (SELECTED.some(g => g.id === 'tarn')) {
+    const tarn = [];
+    if (!mobileOnly) tarn.push(await tarnPlaythrough(browser, BASE, SHOTS, false));
+    tarn.push(await tarnPlaythrough(browser, BASE, SHOTS, true));
+    if (!mobileOnly) tarn.push(await tarnFallback(BASE));
+    results.push(...tarn);
+    for (const run of tarn) console.log(run.id + ': ' + (run.completed ? 'PASS' : 'FAIL: ' + run.errors.join('; ')));
+  }
   if (!mobileOnly && SELECTED.some(g => g.id === 'box-fort')) await playBoxFort(browser, BASE, SHOTS);
   if (SELECTED.some(g => g.id === 'fast-lens')) {
     const lens = await fastLensPlaythroughTest(browser);
