@@ -90,11 +90,24 @@ export async function playComb(page, touch, shots) {
 }
 
 export async function checkCombRecords(page, touch) {
+  const harvest = await page.evaluate(() => Arcade.state('comb'));
   await page.reload();
   await page.waitForFunction(() => window.__game?.frame > 0);
   assert.equal(await page.locator('#recipe-title').textContent(), 'Buckwheat');
   assert.equal(await page.locator('#fill-value').textContent(), '100%');
   assert.equal(await page.locator('#spill-value').textContent(), '0%');
   assert.equal(await page.evaluate(() => Arcade.state('comb').checkpoints.filter(key => key.startsWith('recipe-')).length), 3);
+  await page.evaluate(() => {
+    window.addEventListener('arcade:progress', event => {
+      if (event.detail.event === 'complete') document.body.dataset.completedAgain = 'true';
+    });
+  });
+  const recap = page.getByRole('button', { name: 'See harvest recap' });
+  if (touch) await recap.tap();
+  else await recap.press('Enter');
+  await page.getByRole('dialog', { name: 'Three jars on the shelf' }).waitFor();
+  assert((await page.locator('#end-score').textContent()).includes(harvest.seconds + ' seconds.'));
+  assert.equal(await page.evaluate(() => Arcade.state('comb').seconds), harvest.seconds);
+  assert.equal(await page.locator('body').getAttribute('data-completed-again'), null);
   console.log('Comb ' + (touch ? 'touch' : 'desktop') + ': three jars sealed, recap and exhibits checked, only records restored.');
 }

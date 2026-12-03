@@ -6,8 +6,8 @@ const percent = amount => Math.round(amount * 100) + '%';
 
 export function comb(e) {
   const s = e.state;
-  const checkpoints = e.auto || e.frozen ? [] : (Arcade.state('comb')?.checkpoints ?? []);
-  const records = RECIPES.map(recipe => recipeRecord(checkpoints, recipe));
+  const progress = e.auto || e.frozen ? null : Arcade.state('comb');
+  const records = RECIPES.map(recipe => recipeRecord(progress?.checkpoints ?? [], recipe));
   const firstUnfilled = records.findIndex(record => !record.filled);
   const replay = e.params.has('replay');
   if (replay) {
@@ -16,6 +16,7 @@ export function comb(e) {
     history.replaceState(null, '', url.href);
   }
   const completed = replay ? 0 : firstUnfilled < 0 ? RECIPES.length : firstUnfilled;
+  const archived = progress?.completed && completed === RECIPES.length;
   const results = records.map((record, index) => index < completed ? record : null);
   s.marks = RECIPES.slice(0, completed).flatMap((recipe, index) =>
     records[index].clean ? ['recipe-' + recipe.id, 'clean-' + recipe.id] : ['recipe-' + recipe.id]);
@@ -165,7 +166,12 @@ export function comb(e) {
       item.textContent = recipe.name + ': ' + (results[index].clean ? 'Clean pour' : 'Jar filled');
       return item;
     }));
-    e.finish();
+    if (archived) {
+      e.done = true;
+      byId('end-score').textContent = progress.stars + '/3 stars. ' + e.score + ' points. ' + progress.seconds + ' seconds.';
+    } else {
+      e.finish();
+    }
     showRecap();
   }
 
