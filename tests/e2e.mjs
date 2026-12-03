@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
+import { playBoxFort } from './box-fort.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.E2E_PORT || 8091);
@@ -124,6 +125,7 @@ async function playGame(browser, g) {
     } else if (g.id === 'shareware-1996') {
       await firstButton(); await p2.locator('[data-pixel="68"]').click();
     } else {
+      if (g.id === 'box-fort') await p2.getByRole('button', { name: 'Start patrol' }).click();
       await p2.keyboard.down('KeyW'); await p2.waitForTimeout(700); await p2.keyboard.up('KeyW');
       await p2.keyboard.down('ArrowRight'); await p2.waitForTimeout(400); await p2.keyboard.up('ArrowRight');
       await p2.mouse.move(640, 250); await p2.mouse.down(); await p2.waitForTimeout(700); await p2.mouse.up();
@@ -356,6 +358,7 @@ try {
   const mobile = [];
   for (const g of sample) mobile.push(await responsiveTest(browser, g));
   console.log('390px checks: ' + mobile.map(m => `${m.id}:${m.errors.length ? 'FAIL' : 'ok'}`).join('  '));
+  if (sample.some(g => g.id === 'box-fort')) await playBoxFort(browser, BASE, SHOTS);
   if (!ids) {
     const keyboard = await keyboardFocusTest(browser);
     console.log('\nKeyboard focus: ' + (keyboard.completed ? 'PASS' : '\n- ' + keyboard.errors.join('\n- ')));
