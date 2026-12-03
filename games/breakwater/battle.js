@@ -40,11 +40,14 @@ export function battle(e, presentation, start, lifecycle) {
     ({ id, area: Math.floor(id / 2), origin: e.point('enemy-' + id) })) });
   let towerNext;
   let reloading;
+  const touch = matchMedia('(any-pointer: coarse)');
+  let engagedAt;
   function arrive(area, low = false) {
     enterPoint(s, area, low);
     towerNext = 5.2;
     s.vx = 0; s.vz = 0;
     reloading = false;
+    engagedAt = null;
     presentation.clearInputs();
     for (let i = 0; i < POINTS.length; i++) e.scale('zone-' + i, i === area ? 1.36 : 0.0001);
   }
@@ -152,26 +155,28 @@ export function battle(e, presentation, start, lifecycle) {
 
   function updateThreats(targetHeight) {
     s.threats = 0;
+    if (touch.matches && !e.auto && engagedAt === null) return false;
+    const time = s.time - (engagedAt ?? 0);
     for (const enemy of s.enemies) {
       if (enemy.area !== s.area || !enemy.hp) continue;
       const from = targetOf(enemy);
       if (flatDistance(s.player, from) > 13 || !exposed(from, eyeOf(s, targetHeight))) {
-        enemy.nextFire = Math.max(enemy.nextFire, s.time + 0.7);
+        enemy.nextFire = Math.max(enemy.nextFire, time + 0.7);
         continue;
       }
-      if (s.time >= enemy.nextFire) {
-        enemy.nextFire = s.time + 3.4;
+      if (time >= enemy.nextFire) {
+        enemy.nextFire = time + 3.4;
         if (threat(from, 14, 'A guard', targetHeight)) return true;
-      } else if (enemy.nextFire - s.time < 0.65) s.threats++;
+      } else if (enemy.nextFire - time < 0.65) s.threats++;
     }
     const source = s.area === 1 && s.vehicleHp ? [0, 1.95, VEHICLE[2] + 1.8]
       : s.area === 2 && !s.smoke ? TOWER : null;
     if (source && flatDistance(s.player, source) <= 14 && exposed(source, eyeOf(s, targetHeight))) {
-      if (s.time >= towerNext) {
-        towerNext = s.time + 3.2;
+      if (time >= towerNext) {
+        towerNext = time + 3.2;
         if (threat(source, 24, s.area === 1 ? 'The armoured car' : 'The tower', targetHeight)) return true;
-      } else if (towerNext - s.time < 0.75) s.threats++;
-    } else towerNext = Math.max(towerNext, s.time + 0.85);
+      } else if (towerNext - time < 0.75) s.threats++;
+    } else towerNext = Math.max(towerNext, time + 0.85);
     return false;
   }
 
@@ -302,11 +307,13 @@ export function battle(e, presentation, start, lifecycle) {
         s.vx = (Math.sin(s.yaw) * forward + Math.cos(s.yaw) * strafe) * speed;
         s.vz = (-Math.cos(s.yaw) * forward + Math.sin(s.yaw) * strafe) * speed;
         move(s.vx, s.vz, dt);
+        const firing = presentation.shotPending() || e.pointer.down || e.pressed.has('Space');
+        if (touch.matches && engagedAt === null && (forward || strafe || firing)) engagedAt = s.time;
         if (presentation.shotPending() && !s.cooldown && (s.equipped || !s.reload)) {
           if (s.equipped || s.ammo) presentation.takeShot();
           fire(crouch);
         } else if (e.pointer.down || e.pressed.has('Space')) fire(crouch);
-        if (!matchMedia('(any-pointer: coarse)').matches && e.pointer.clicks.some(click => click.button === 0)
+        if (!touch.matches && e.pointer.clicks.some(click => click.button === 0)
           && document.pointerLockElement !== e.canvas) e.canvas.requestPointerLock?.()?.catch?.(() => {});
       }
       if (!updateThreats(crouch ? 0.8 : 1.25)) {

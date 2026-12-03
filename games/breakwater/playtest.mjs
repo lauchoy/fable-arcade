@@ -21,6 +21,7 @@ function drive(page, touch) {
   return {
     press,
     async forward(z) {
+      if ((await read(page)).player[2] <= z) return;
       if (touch) {
         const b = await page.getByRole('button', { name: 'Move forward' }).boundingBox();
         await send('touchStart', [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }]);
@@ -58,11 +59,22 @@ function drive(page, touch) {
       await wait(page, ([yaw, pitch]) => Math.abs(window.__game.state.yaw - yaw) < 0.018
         && Math.abs(window.__game.state.pitch - pitch) < 0.018, [yaw, pitch]);
     },
-    async fire() {
+    async fire(hold = false) {
       await wait(page, () => !window.__game.state.cooldown && !window.__game.state.reload);
       const { fired } = await read(page);
-      await press('#fire', 'Space');
-      await wait(page, fired => window.__game.state.fired > fired, fired);
+      const firedOnce = () => wait(page, count => window.__game.state.fired > count, fired);
+      if (hold) {
+        const b = await page.locator('#fire').boundingBox();
+        await send('touchStart', [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }]);
+        try {
+          await firedOnce();
+          const { time } = await read(page);
+          await wait(page, start => window.__game.state.time - start >= 0.5, time);
+        } finally { await send('touchEnd', []); }
+      } else {
+        await press('#fire', 'Space');
+        await firedOnce();
+      }
       assert.equal((await read(page)).fired, fired + 1, 'one press fires one shot');
     },
   };
@@ -107,7 +119,7 @@ export async function playBreakwater(browser, base, shots, record = false) {
       await input.press('#smoke-button', 'KeyG', true);
       await wait(page, () => document.querySelector('#event').textContent.includes('reserved for C'));
       step = 'market';
-      await input.forward(-2.5);
+      await input.forward(-1.9);
       await clearGuards(page, input);
       await input.forward(-3.4);
       await wait(page, () => window.__game.state.area === 1);
@@ -120,7 +132,7 @@ export async function playBreakwater(browser, base, shots, record = false) {
         assert.match(await page.locator('#event').textContent(), /Checkpoint resumed/);
       }
       step = 'bridge rifle gate';
-      await input.fire();
+      await input.fire(mobile);
       assert.equal((await read(page)).vehicleHp, 2, 'rifle does not damage armour');
       step = 'bridge launcher';
       await input.forward(-10.65);
@@ -131,7 +143,7 @@ export async function playBreakwater(browser, base, shots, record = false) {
       await input.fire();
       assert.equal((await read(page)).vehicleHp, 0);
       step = 'bridge guards and capture';
-      await input.forward(-13.1);
+      await input.forward(-12.8);
       await clearGuards(page, input);
       await input.forward(-14.4);
       await wait(page, () => window.__game.state.area === 2);
