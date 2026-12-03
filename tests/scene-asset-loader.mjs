@@ -92,8 +92,8 @@ try {
 
   browser = await chromium.launch({ headless: true });
 
-  // 2. Verify existing games boot unchanged without an asset loader
-  for (const id of ['many-hands', 'the-seed', 'delphi']) {
+  // 2. Verify real game pages still boot and render (whether or not they ship a loader)
+  for (const id of ['tile-river', 'the-seed', 'delphi']) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -102,26 +102,32 @@ try {
     await page.waitForFunction(() => window.__arcadeEnv?.frame > 0, null, { timeout: 25000 });
     const info = await page.evaluate(() => ({
       frame: window.__arcadeEnv.frame,
-      error: window.__arcadeEnv.error || null,
-      assets: window.__arcadeEnv.assets
+      error: window.__arcadeEnv.error || null
     }));
     assert.deepEqual(errors, [], `${id}: unexpected errors`);
     assert(info.frame > 0, `${id}: expected rendered frames`);
     assert.equal(info.error, null, `${id}: unexpected runtime error`);
-    assert.equal(info.assets, null, `${id}: expected null assets when no loader is passed`);
     await page.close();
   }
 
-  // 3. Verify boot() with a per-game async GLB asset loader (both callback and { loadAssets } forms)
+  // 3. Verify boot() itself on a fixture page: the host game's own game.js is stubbed out and any
+  // authored asset placements are stripped from its scene.json, so per-game loaders never affect this check.
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.route('**/games/many-hands/game.js', route => route.fulfill({
+    contentType: 'text/javascript', body: 'window.__fixtureReady = true;'
+  }));
+  await page.route('**/games/many-hands/scene.json', async route => {
+    const recipe = await (await route.fetch()).json();
+    for (const node of recipe.nodes) delete node.asset;
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify(recipe) });
+  });
   await page.goto(`http://127.0.0.1:${PORT}/games/many-hands/index.html?t=1`, { waitUntil: 'load' });
-  await page.waitForFunction(() => window.__arcadeEnv?.frame > 0, null, { timeout: 25000 });
+  await page.waitForFunction(() => window.__fixtureReady === true, null, { timeout: 25000 });
 
   const result = await page.evaluate(async ({ assetId }) => {
-    window.__arcadeEnv.dispose();
     const { boot } = await import('/games/shared/scene-runtime.js');
     const { loadGltf } = await import('/assets/67js/gltf.js');
 
@@ -135,18 +141,27 @@ try {
       const glb = await loadGltf('/test-results/sample-asset-loader.glb');
       const origDispose = glb.dispose;
       glb.dispose = () => { disposedCount++; origDispose?.(); };
-      const helper = recipe.nodes.find(n => n.id === 'helper-0');
-      helper.asset = { id: assetId };
+      recipe.nodes.push({
+        id: 'asset-fixture', parent: null, translation: [0, 0.5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
+        asset: { id: assetId }
+      });
       return new Map([[`${assetId}:0`, glb]]);
     }
 
+    // Explicit 2-arg boot() with no loader
+    const env0 = await boot('many-hands', () => {});
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const noLoaderAssets = env0.assets;
+    const noLoaderFrame = env0.frame;
+    env0.dispose();
+
     // Callback form
     const env1 = await boot('many-hands', env => {
-      env.set('helper-0', { translation: [1.25, 0.5, -0.5] });
+      env.set('asset-fixture', { translation: [1.25, 0.5, -0.5] });
     }, loadSample);
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     const inspected1 = env1.scene.inspect();
-    const hasPart1 = env1.scene.parts.some(p => p.name === 'helper-0/0');
+    const hasPart1 = env1.scene.parts.some(p => p.name === 'asset-fixture/0');
     const frame1 = env1.frame;
     const error1 = env1.error || null;
     env1.dispose();
@@ -168,6 +183,8 @@ try {
     }
 
     return {
+      noLoaderAssets,
+      noLoaderFrame,
       loaderArgs,
       assets1: inspected1.assets,
       hasPart1,
@@ -181,13 +198,15 @@ try {
   }, { assetId: ASSET_ID });
 
   assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);
+  assert.equal(result.noLoaderAssets, null, '2-arg boot() without a loader must leave env.assets null');
+  assert(result.noLoaderFrame > 0, '2-arg boot() without a loader must render frames');
   assert.deepEqual(result.loaderArgs, { hasNodes: true, id: 'many-hands', hasEntry: true, hasParams: true });
   assert.equal(result.assets1?.length, 1);
-  assert.equal(result.assets1[0].node, 'helper-0');
+  assert.equal(result.assets1[0].node, 'asset-fixture');
   assert.equal(result.assets1[0].assetId, ASSET_ID);
   assert.equal(result.assets1[0].parts, 1);
   assert.deepEqual(result.assets1[0].materials, ['sample_mat']);
-  assert.equal(result.hasPart1, true, 'expanded GLB part helper-0/0 must be in scene.parts');
+  assert.equal(result.hasPart1, true, 'expanded GLB part asset-fixture/0 must be in scene.parts');
   assert(result.frame1 > 0, 'scene with GLB asset must render frames');
   assert.equal(result.error1, null, 'scene with GLB asset must not error during render');
   assert.equal(result.disposedAfter1, 1, 'env.dispose() must dispose decoded GLB assets');

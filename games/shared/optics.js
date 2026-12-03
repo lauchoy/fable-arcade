@@ -35,8 +35,9 @@ var SURF = [
     return [rx / l, ry / l];
   }
 
-  function traceRay(y, focus, ap) {
-    var pz = -0.35, py = y, dx = 1, dy = 0;
+  function traceRay(y, focus, ap, distance = Infinity) {
+    var slope = y / distance;
+    var pz = -0.35, py = y, dx = 1 / Math.hypot(1, slope), dy = slope * dx;
     var pts = [[pz, py]], rad = apertureRadius(ap);
     var i, s, z0, cx, R2, b, c, disc, sq, t0, t1, ts, hit, best, k, qz, qy, nx, ny, nl, u;
     for (i = 0; i < SURF.length; i++) {
@@ -81,11 +82,11 @@ var SURF = [
     return { pts: pts, blocked: false, filmY: filmY, zc: zc, dy: dy, dx: dx };
   }
 
-  function optics(focus, ap) {
+  function optics(focus, ap, distance = Infinity) {
     var rays = [], ys = [], zs = [], blocked = 0, i, y, r;
     for (i = 0; i < RAYS; i++) {
       y = -FAN_Y + 2 * FAN_Y * i / (RAYS - 1);
-      r = traceRay(y, focus, ap);
+      r = traceRay(y, focus, ap, distance);
       rays.push(r);
       if (r.blocked) blocked++;
       else {
