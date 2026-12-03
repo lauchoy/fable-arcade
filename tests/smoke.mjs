@@ -50,11 +50,14 @@ try {
   const secondDoc = JSON.parse(JSON.stringify(api.doc));
   secondDoc.updatedAt = Date.now() + 2000;
   secondDoc.games.delphi.best = 5678;
+  secondDoc.games.delphi.stars = 1;
   const put2 = await (await fetch(BASE + '/api/progress/' + after.code, {
     method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(secondDoc)
   })).json();
   const api2 = await (await fetch(BASE + '/api/progress/' + after.code)).json();
   const secondWrite = { newer: put2.newer, best: api2.doc && api2.doc.games.delphi.best };
+  assert.equal(put2.doc.games.delphi.stars, 2, 'a later write from a stale device cannot lower the saved award');
+  assert.equal(api2.doc.games.delphi.stars, 2, 'restoring the record keeps the best award');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(400);
   await page.screenshot({ path: '/tmp/fable-arcade-shots/host-mobile.png', fullPage: false });
@@ -78,9 +81,27 @@ try {
   const fourGames = restored.locator('.badge').filter({ hasText: 'Clear four games' });
   await restored.waitForFunction(() => document.querySelector('#clearCount').textContent === '3/13');
   assert.equal(await fourGames.evaluate(b => b.classList.contains('got')), false, 'three clears and one unfinished game do not unlock the badge');
+  const waitForSync = () => restored.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/api/progress/' + legacyId));
+  const firstSync = waitForSync();
   await restored.evaluate(() => window.Arcade.complete('crystal-tumbler', { score: 750, stars: 1 }));
   await restored.waitForFunction(() => document.querySelector('#clearCount').textContent === '4/13');
   assert.equal(await fourGames.evaluate(b => b.classList.contains('got')), true, 'four clears outside the first four games unlock the badge');
   console.log('Four games badge unlocks on the fourth clear, including restored clears.');
+  await firstSync;
+  const fasterDoc = { playerId: legacyId, updatedAt: Date.now(), games: {
+    ...legacyGames, 'crystal-tumbler': { completed: true, plays: 1, stars: 3, best: 750 },
+    'cork-gallery': { completed: true, plays: 1, stars: 2, best: 500 }
+  } };
+  assert.ok((await fetch(BASE + '/api/progress/' + legacyId, {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fasterDoc)
+  })).ok);
+  const sync = waitForSync();
+  await restored.evaluate(() => window.Arcade.complete('crystal-tumbler', { score: 750, stars: 2 }));
+  const synced = await (await sync).json();
+  assert.equal(synced.newer, true);
+  assert.equal(synced.doc.games['crystal-tumbler'].stars, 3);
+  assert.equal(synced.doc.games['cork-gallery'].completed, true, 'a stale device cannot remove a clear it has never seen');
+  await restored.waitForFunction(() => window.Arcade.state('crystal-tumbler').stars === 3);
+  console.log('A slower run on a stale device preserves and re-syncs the best star award.');
 } catch (e) { console.error('smoke failed', e, '\nserver log:', log); process.exitCode = 1; }
 finally { if (browser) await browser.close(); server.kill('SIGTERM'); }

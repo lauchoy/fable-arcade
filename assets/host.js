@@ -197,6 +197,7 @@
     clearTimeout(state.syncTimer);
     if (!state.dirty || !navigator.onLine) return;
     var d = doc(), id = (d.playerId || A.player().id).toUpperCase();
+    var snapshot = localStorage.getItem(KEY);
     setSync('saving', 'Saving');
     state.dirty = false;
     fetch('/api/progress/' + encodeURIComponent(id), {
@@ -205,8 +206,9 @@
     }).then(function (res) { if (!res.ok) throw new Error('sync ' + res.status); return res.json(); })
       .then(function (out) {
         setSync('synced', 'Synced');
-        if (out && out.doc && out.doc.updatedAt > doc().updatedAt) {
-          localStorage.setItem(KEY, JSON.stringify(out.doc)); render();
+        if (out && out.doc && localStorage.getItem(KEY) === snapshot) {
+          var saved = JSON.stringify(out.doc);
+          if (saved !== snapshot) { localStorage.setItem(KEY, saved); render(); }
         }
       })
       .catch(function () { state.dirty = true; setSync('local', 'Saved on this device'); });
