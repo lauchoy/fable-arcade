@@ -168,6 +168,13 @@ export async function checkPinballVariants(page, url) {
     JSON.stringify({ v: 1, area: 1, drains: 0, seconds: 8 })
   ));
   await seedCheckpoint();
+  for (const query of ['?state=area3&r=1', '?view=wide']) {
+    await open(query);
+    await page.locator('#restart').click();
+    await page.waitForFunction(() => window.__game?.frame > 2);
+    await open('');
+    assert.equal(await page.evaluate(() => window.__game.state.area), 1, 'a preview restart preserves the normal checkpoint');
+  }
   await open('');
   assert.equal(await page.evaluate(() => window.__game.state.area), 1, 'a normal reload resumes progress');
   await open('?r=' + Date.now());

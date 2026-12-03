@@ -78,20 +78,22 @@ function configureField(e) {
 function range(e) {
   const playerId = Arcade.player().id;
   const key = 'fable-arcade.pinball.checkpoint.' + playerId;
-  if (e.params.has('r') && !e.frozen && !e.auto) {
-    store(key, null);
-    const url = new URL(location.href);
-    url.searchParams.delete('r');
-    history.replaceState(history.state, '', url);
-  }
-  let snapshot = stored(key);
   const named = e.params.get('state');
   const namedArea = ['start area1 a gate', 'area2 b tunnel', 'area3 c tower']
     .findIndex(names => names.split(' ').includes(named));
   const view = e.params.get('view');
   const photoName = Object.hasOwn(photoAliases, view) ? photoAliases[view] : view;
   const photo = Object.hasOwn(photoViews, photoName) ? photoViews[photoName] : null;
-  const save = e.auto || e.frozen || namedArea >= 0 || photo ? null : decodeCheckpoint(snapshot);
+  const preview = e.frozen || namedArea >= 0 || !!photo;
+  const savesCheckpoint = !e.auto && !preview;
+  if (e.params.has('r') && savesCheckpoint) {
+    store(key, null);
+    const url = new URL(location.href);
+    url.searchParams.delete('r');
+    history.replaceState(history.state, '', url);
+  }
+  let snapshot = savesCheckpoint ? stored(key) : null;
+  const save = savesCheckpoint ? decodeCheckpoint(snapshot) : null;
   const s = e.state = newRange(save || { area: Math.max(0, namedArea) });
   const canvas = e.canvas, dialog = $('end');
   const charge = $('charge-button'), forward = $('forward'), ring = $('walk-ring');
@@ -121,7 +123,7 @@ function range(e) {
   };
 
   function saveCheckpoint() {
-    if (!save || !samePlayer() || stored(key) !== snapshot) return false;
+    if (!savesCheckpoint || !samePlayer() || stored(key) !== snapshot) return false;
     const next = JSON.stringify({ v: 1, area: s.area, drains: s.drains, seconds: s.seconds });
     if (!store(key, next)) return false;
     snapshot = next;
@@ -253,7 +255,7 @@ function range(e) {
   }
 
   function restart() {
-    if (!e.auto && !e.frozen && samePlayer()) store(key, null);
+    if (savesCheckpoint && samePlayer()) store(key, null);
     location.reload();
   }
   $('restart').onclick = restart;
@@ -268,7 +270,7 @@ function range(e) {
       e.done = true;
       s.phase = 'clear';
       e.score = finalScore(next, s.drains);
-      if (save && samePlayer() && stored(key) === snapshot) store(key, null);
+      if (savesCheckpoint && samePlayer() && stored(key) === snapshot) store(key, null);
       if (samePlayer()) Arcade.complete(e.id, { score: e.score, stars: starsFor(s.drains), seconds: Math.round(s.seconds) });
       Arcade.sound.chord([440, 554, 659], 0.45, 0.09);
       result(true);
