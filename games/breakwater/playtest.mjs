@@ -162,6 +162,14 @@ export async function playBreakwater(browser, base, shots, record = false) {
         await ready(page);
         assert.equal((await read(page)).area, 1);
         assert.match(await page.locator('#event').textContent(), /Checkpoint resumed/);
+        step = 'guide pause';
+        await page.keyboard.press('KeyW');
+        await page.locator('#briefing').click();
+        const paused = await page.evaluate(() => ({ frame: window.__game.frame, elapsed: window.__game.elapsed }));
+        await wait(page, frame => window.__game.frame > frame + 2, paused.frame);
+        assert.equal(await page.evaluate(() => window.__game.elapsed), paused.elapsed, 'the guide does not use up play time');
+        await page.keyboard.press('Escape');
+        await wait(page, elapsed => window.__game.elapsed > elapsed, paused.elapsed);
       }
       step = 'bridge rifle gate';
       await input.fire(mobile);

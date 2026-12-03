@@ -285,9 +285,13 @@ export function battle(e, presentation, start, lifecycle) {
   });
   presentation.controls({ launcher, smoke, reload });
 
+  let elapsed = e.elapsed;
   e.update = dt => {
+    const paused = presentation.paused();
+    if (paused) e.elapsed = elapsed;
+    else elapsed = e.elapsed;
     const crouch = e.keys.has('KeyC');
-    if (!e.done && !e.frozen && !presentation.paused() && (e.started || e.auto)) {
+    if (!e.done && !e.frozen && !paused && (e.started || e.auto)) {
       s.time += dt;
       s.cooldown = Math.max(0, s.cooldown - dt);
       s.hurt = Math.max(0, s.hurt - dt);
