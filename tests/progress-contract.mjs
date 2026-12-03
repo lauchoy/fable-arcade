@@ -7,6 +7,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createPool } from '../server/postgres.mjs';
 import { importProgress } from '../scripts/import-progress.mjs';
+import { createPostgresRateLimit, vercelClientIP } from '../server/rate-limit.mjs';
+
+assert.equal(vercelClientIP({ 'x-forwarded-for': '192.0.2.22', 'x-real-ip': '192.0.2.22' }), 'unknown');
+assert.equal(vercelClientIP({ 'x-vercel-forwarded-for': '192.0.2.22, 192.0.2.23' }), 'unknown');
+assert.equal(vercelClientIP({ 'x-vercel-forwarded-for': '192.0.2.22' }), '192.0.2.22');
+assert.equal(vercelClientIP({ 'x-vercel-forwarded-for': '2001:0db8:0:0:0:0:0:22' }), '[2001:db8::22]');
 
 const databaseUrl = new URL(process.env.TEST_DATABASE_URL);
 const admin = createPool(databaseUrl.href);
@@ -17,11 +23,12 @@ let child, pgServer, db, created;
 function client(base) {
   return async (route, { status = 200, cache = 'no-store', method = 'GET', raw } = {}) => {
     const res = await fetch(base + '/api/' + route, {
-      method, body: raw, headers: raw !== undefined ? { 'content-type': 'application/json' } : undefined
+      method, body: raw, duplex: 'half', headers: raw !== undefined ? { 'content-type': 'application/json' } : undefined
     });
     const body = await res.json();
     assert.equal(res.status, status, route);
     assert.equal(res.headers.get('cache-control'), cache, route);
+    if (status === 429) assert.match(res.headers.get('retry-after'), /^(?:[1-9]|[1-5]\d|60)$/);
     return body;
   };
 }
@@ -55,6 +62,11 @@ async function checkContract(api, cache) {
   assert.deepEqual(await api('progress/' + id, { method: 'POST', status: 405 }), { ok: false, error: 'method not allowed' });
   assert.deepEqual(await api('progress/' + id, { method: 'PUT', raw: '{', status: 400 }), { ok: false, error: 'bad json' });
   assert.deepEqual(await api('progress/' + id, { method: 'PUT', raw: 'x'.repeat(32769), status: 413 }), { ok: false, error: 'too large' });
+  async function* streamedBody() {
+    yield 'x'.repeat(16384);
+    yield 'x'.repeat(16385);
+  }
+  assert.deepEqual(await api('progress/' + id, { method: 'PUT', raw: streamedBody(), status: 413 }), { ok: false, error: 'too large' });
 
   const first = await put(api, id.toLowerCase(), baseline);
   assert.ok(first.ok && first.newer && first.syncedAt >= first.doc.updatedAt);
@@ -111,6 +123,44 @@ async function checkSavedAwards(api, cache) {
   assert.deepEqual(stale.doc, next.doc);
 }
 
+async function avoidWindowBoundary(pool) {
+  const { rows: [clock] } = await pool.query('SELECT extract(second FROM statement_timestamp())::int AS second');
+  if (clock.second >= 55) await new Promise(resolve => setTimeout(resolve, (61 - clock.second) * 1000));
+}
+
+async function checkSharedLimits(poolA, poolB) {
+  const options = { limits: { readsPerIP: 16, writesPerIP: 24, writesPerCode: 8 }, random: () => 1 };
+  const instances = [poolA, poolB].map(pool => createPostgresRateLimit(pool, options));
+  const hit = (n, method, ip, code) => instances[n % 2]({ method, headers: { 'x-vercel-forwarded-for': ip } }, code);
+  await avoidWindowBoundary(poolA);
+
+  let good = 0;
+  await Promise.all(Array.from({ length: 32 }, async (_, i) => {
+    const ip = '192.0.2.' + (1 + Math.floor(i / 4)), code = 'GOOD' + String(i).padStart(4, '0');
+    assert.equal(await hit(i, 'GET', ip, code), 0);
+    good++;
+    for (let write = 0; write < 3; write++) {
+      assert.equal(await hit(i + write, 'PUT', ip, code), 0);
+      good++;
+    }
+  }));
+  async function countBlocked(n, method, ip, code) {
+    const retries = await Promise.all(Array.from({ length: n }, (_, i) =>
+      hit(i, method, typeof ip === 'function' ? ip(i) : ip, typeof code === 'function' ? code(i) : code)));
+    return retries.filter(retry => retry >= 1 && retry <= 60).length;
+  }
+  assert.equal(await countBlocked(24, 'GET', '198.51.100.1', i => 'GUESS' + String(i).padStart(3, '0')), 8);
+  assert.equal(await countBlocked(32, 'PUT', '198.51.100.1', i => 'FLOOD' + String(i).padStart(3, '0')), 8);
+  assert.equal(await countBlocked(16, 'PUT', i => '203.0.113.' + (i + 1), 'SHARED01'), 8);
+  console.log(`Shared Postgres limiter (two pools): ${good}/128 legitimate requests allowed, 24 abusive requests blocked across read-IP, write-IP and write-code buckets.`);
+
+  await poolA.query("UPDATE progress_rate_limits SET window_start = now() - interval '2 minutes'");
+  const cleanup = createPostgresRateLimit(poolB, { ...options, random: () => 0 });
+  assert.equal(await cleanup({ method: 'GET', headers: { 'x-vercel-forwarded-for': '198.51.100.1' } }, 'GUESS000'), 0);
+  const { rows: [expired] } = await poolA.query("SELECT count(*)::int AS n FROM progress_rate_limits WHERE window_start < now() - interval '2 minutes'");
+  assert.equal(expired.n, 0);
+}
+
 try {
   await admin.query('CREATE DATABASE ' + name);
   created = true;
@@ -151,6 +201,11 @@ try {
   console.log('Unmigrated Postgres: health, stats, both leaderboards, and valid progress GET/PUT return 503 server error (no-store).');
 
   await db.query(await readFile(new URL('../migrations/001_progress.sql', import.meta.url), 'utf8'));
+  assert.equal((await api('health')).players, 0);
+  assert.deepEqual(await api('progress/' + id, { status: 503 }), unavailable);
+  const migration = await readFile(new URL('../migrations/002_progress_rate_limits.sql', import.meta.url), 'utf8');
+  await db.query(migration);
+  await db.query(migration);
   await checkContract(api, publicCache);
   console.log('Postgres Vercel handler: same contract, CDN cache on public reads only.');
 
@@ -189,6 +244,25 @@ try {
   await checkSavedAwards(client('http://127.0.0.1:' + base[1]), 'no-store');
   await checkSavedAwards(api, publicCache);
   console.log('SQLite and Postgres: accepted writes preserve saved awards; stale writes leave the saved document unchanged.');
+
+  const sqliteAPI = client('http://127.0.0.1:' + base[1]);
+  const oversizedScores = { games: { delphi: { best: 99999999 }, 'tile-river': { best: 99999999 } } };
+  const localScores = (await put(sqliteAPI, 'HIGH0001', oversizedScores)).doc.games;
+  assert.equal(localScores.delphi.best, 99999999);
+  const capped = (await put(api, 'HIGH0001', oversizedScores)).doc.games;
+  assert.equal(capped.delphi.best, 2000);
+  assert.equal(capped['tile-river'].best, 10000);
+  const blocked = { ok: false, error: 'rate limit' };
+  await avoidWindowBoundary(db);
+  for (const backend of [sqliteAPI, api]) {
+    for (let i = 0; i < 180; i++) await put(backend, 'LIMIT001', { updatedAt: i });
+    assert.deepEqual(await put(backend, 'LIMIT001', { updatedAt: 180 }, 429), blocked);
+  }
+  console.log('SQLite and Postgres: both oversized body paths return 413 and write throttling returns 429/no-store/Retry-After.');
+
+  const poolB = createPool(databaseUrl.href);
+  try { await checkSharedLimits(db, poolB); }
+  finally { await poolB.end(); }
 } finally {
   if (pgServer?.listening) await new Promise(resolve => pgServer.close(resolve));
   if (child && child.exitCode === null) {

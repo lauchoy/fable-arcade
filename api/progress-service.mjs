@@ -1,9 +1,12 @@
 import { Readable } from 'node:stream';
 import { createPool, createPostgresStore } from '../server/postgres.mjs';
 import { createProgressHandler, json } from '../server/progress.mjs';
+import { createPostgresRateLimit } from '../server/rate-limit.mjs';
 
 export function createHandler(pool) {
-  const handleProgress = pool ? createProgressHandler(createPostgresStore(pool), { cachePublic: true })
+  const handleProgress = pool ? createProgressHandler(createPostgresStore(pool), {
+    cachePublic: true, capScores: true, rateLimit: createPostgresRateLimit(pool)
+  })
     : (_req, res) => json(res, 503, { ok: false, error: 'server error' });
 
   return async function handler(request) {
@@ -12,7 +15,7 @@ export function createHandler(pool) {
       url.pathname = '/api/' + (url.searchParams.get('arcadeRoute') || '');
     }
     const req = Object.assign(request.body ? Readable.fromWeb(request.body) : Readable.from([]), {
-      method: request.method, url: url.href
+      method: request.method, url: url.href, headers: Object.fromEntries(request.headers)
     });
     let response, init;
     await handleProgress(req, {

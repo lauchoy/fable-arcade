@@ -63,7 +63,7 @@ function limited(key, max) {
   if (now - windowStart > 60000) { buckets.clear(); windowStart = now; }
   const n = (buckets.get(key) || 0) + 1;
   buckets.set(key, n);
-  return n > max;
+  return n > max ? Math.max(1, Math.ceil((windowStart + 60000 - now) / 1000)) : 0;
 }
 
 const totals = db.prepare(`SELECT COUNT(DISTINCT player_id) players, COALESCE(SUM(plays),0) plays,
@@ -96,8 +96,11 @@ const api = createProgressHandler({
     } catch (err) { db.exec('ROLLBACK'); throw err; }
   }
 }, {
-  rateLimit(req, key, max) {
-    if (key) return limited(key, max);
+  rateLimit(req, id) {
+    if (id !== undefined) {
+      if (!id) return 0;
+      return req.method === 'PUT' ? limited(id + ':write', 180) : limited(id + ':read', 300);
+    }
     const ip = req.socket.remoteAddress || 'local';
     const loopback = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
     return limited(ip + ':all', loopback ? 1000000 : 6000);
