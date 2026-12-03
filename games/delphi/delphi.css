@@ -51,7 +51,7 @@ body[data-game="delphi"] .end-card h2{font-size:32px;margin-bottom:12px}
   .end-card{padding:22px 18px;max-height:88vh;overflow:auto}
 }
 @media(max-height:540px){
-  body[data-game="delphi"] .dock{display:block;overflow:auto;max-height:calc(100vh - 76px);bottom:56px;padding:8px 10px}
+  body[data-game="delphi"] .dock{display:block;overflow:auto;max-height:38vh;bottom:48px;padding:8px 10px}
   body[data-game="delphi"] #details{overflow:visible}
   .delphi-feedback{position:sticky;top:0;background:#141617f5;z-index:2;font-size:11px;padding:4px 8px;margin-bottom:6px}
   .delphi-scans{gap:4px;margin-bottom:6px}
