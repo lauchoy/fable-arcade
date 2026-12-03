@@ -26,10 +26,16 @@ try {
   page.on('response', r => { if (r.status() >= 400) errors.push('HTTP ' + r.status() + ' ' + r.url()); });
   await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1000);
+  for (const poster of await page.locator('.poster').all()) {
+    await poster.scrollIntoViewIfNeeded();
+    await poster.evaluate(img => img.decode());
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
   const info = await page.evaluate(() => ({
     cards: document.querySelectorAll('.card').length,
     steps: document.querySelectorAll('.step').length,
     posters: [...document.querySelectorAll('.poster')].every(img => img.src.includes('/assets/scenes/') && img.complete && img.naturalWidth > 0),
+    webp: [...document.querySelectorAll('.poster')].every(img => img.currentSrc.endsWith('.webp')),
     code: document.getElementById('syncCode').textContent.trim(),
     sync: document.getElementById('syncText').textContent,
     font: getComputedStyle(document.querySelector('h1')).fontFamily,
@@ -62,7 +68,7 @@ try {
   await page.waitForTimeout(400);
   await page.screenshot({ path: '/tmp/fable-arcade-shots/host-mobile.png', fullPage: false });
   console.log(JSON.stringify({ health, info, drawer, after, apiCompleted: !!(api.doc && api.doc.games.delphi && api.doc.games.delphi.completed), secondWrite, stats, leaderboard: board.rows.length, errors }, null, 2));
-  if (errors.length || info.cards !== 13 || info.steps !== 13 || !info.posters || !drawer.open || after.count !== '1/13' || !api.doc.games.delphi.completed || !put2.newer || secondWrite.best !== 5678) process.exitCode = 1;
+  if (errors.length || info.cards !== 13 || info.steps !== 13 || !info.posters || !info.webp || !drawer.open || after.count !== '1/13' || !api.doc.games.delphi.completed || !put2.newer || secondWrite.best !== 5678) process.exitCode = 1;
   const legacyId = 'TESTLEGACY000001';
   const legacyGames = Object.fromEntries(['many-hands', 'the-seed', 'fast-lens'].map(id =>
     [id, { completed: true, stars: 3, plays: 1, best: 800 }]));
