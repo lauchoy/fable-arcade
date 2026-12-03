@@ -6,6 +6,15 @@ const ID = 'fast-lens';
 const SOUND_KEY = 'fable-arcade.fast-lens.sound';
 const $ = id => document.getElementById(id);
 const text = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
+function upperLimitReading(id, value, limit, signed = false) {
+  const magnitude = Math.abs(value);
+  const ok = magnitude <= limit;
+  let decimals = 1;
+  let reading = magnitude.toFixed(decimals);
+  while (!ok && Number(reading) <= limit) reading = magnitude.toFixed(++decimals);
+  const sign = signed ? (value >= 0 ? '+' : '−') : '';
+  return [id, sign + reading + (signed ? ' / ±' : ' / ≤ ') + limit, ok];
+}
 const cameraPresets = [
   { label: 'Overview', target: [0, 1.2, 0], direction: [0.60, 0.34, 0.72], distance: 4.8 },
   { label: 'Top', target: [0, 1.25, 0], direction: [0, 0.99, 0.08], distance: 4.5 },
@@ -97,11 +106,11 @@ function setup(e) {
     const { target } = specimen();
     const { grade, blocked, live, offset, spot, depth } = result;
     const checks = [
-      ['spot', spot.toFixed(1) + ' / ≤ ' + target.spot, spot <= target.spot],
-      ['offset', (offset >= 0 ? '+' : '−') + Math.abs(offset).toFixed(0) + ' / ±' + target.offset, Math.abs(offset) <= target.offset],
+      upperLimitReading('spot', spot, target.spot),
+      upperLimitReading('offset', offset, target.offset, true),
       ['live', live + ' / ≥ ' + target.live, live >= target.live],
       ['blocked', blocked + ' / ≥ ' + BLOCKED_MIN, blocked >= BLOCKED_MIN],
-      ['depth', depth.toFixed(1) + ' / ≤ ' + target.depth, depth <= target.depth],
+      upperLimitReading('depth', depth, target.depth),
     ];
     for (const [id, value, ok] of checks) {
       text(id, value + (ok ? ' · OK' : ' · Adjust'));

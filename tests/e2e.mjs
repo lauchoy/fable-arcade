@@ -416,6 +416,17 @@ async function fastLensPlaythroughTest(browser) {
       await checkFocus(iris);
       assert.match(await page.locator('#specimen').textContent(), /Near/);
       assert(await button('Capture specimen').isDisabled(), 'far settings must not capture the near plate');
+      if (!touch) {
+        await focus.press('ArrowRight');
+        await focus.press('ArrowRight');
+        await page.waitForFunction(() => window.__game.state.optics.offset > 35 &&
+          Number(document.querySelector('#focus-help-value').textContent) === 57);
+        assert.equal(await page.locator('#offset').textContent(), '+35.3 / ±35 · Adjust');
+        await iris.fill('0.46');
+        await focus.fill('0.35');
+        await page.waitForFunction(() => Number(document.querySelector('#focus-help-value').textContent) === 35);
+        assert.equal(await page.locator('#depth').textContent(), '6.01 / ≤ 6 · Adjust');
+      }
       await tune(iris, touch ? 88 : 80); await tune(focus, 89);
       await button('Capture specimen').scrollIntoViewIfNeeded();
       await page.waitForFunction(() => !document.querySelector('#actions button').disabled);
