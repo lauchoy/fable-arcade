@@ -28,7 +28,7 @@
     gameTitle: $('gameTitle'), gameSub: $('gameSub'), gameHint: $('gameHint'),
     toast: $('hostToast')
   };
-  var state = { filter: 'all', query: '', current: null, dirty: false, syncTimer: null, restoreArmed: false, renderQueued: false };
+  var state = { filter: 'all', query: '', current: null, dirty: false, syncTimer: null, restoreArmed: false, renderQueued: false, drawerOpener: null };
   var posters = {};
 
   /* ---------------- MCP scene review pictures --------------------------- */
@@ -148,12 +148,17 @@
       return '<div class="badge' + (got ? ' got' : '') + '"><b>' + b.name + '</b><span>' + b.desc + '</span></div>';
     }).join('');
   }
-  function openDrawer() {
+  function openDrawer(e) {
+    state.drawerOpener = e.currentTarget;
     renderDrawer(summary());
-    els.drawer.classList.add('open'); els.drawer.setAttribute('aria-hidden', 'false'); els.scrim.hidden = false;
+    els.drawer.inert = false; els.drawer.classList.add('open'); els.drawer.setAttribute('aria-hidden', 'false'); els.scrim.hidden = false;
+    $('closeDrawer').focus({ preventScroll: true });
     fetchLeaderboard();
   }
   function closeDrawer() {
+    if (state.drawerOpener && els.drawer.contains(document.activeElement)) state.drawerOpener.focus({ preventScroll: true });
+    state.drawerOpener = null;
+    els.drawer.inert = true;
     els.drawer.classList.remove('open'); els.drawer.setAttribute('aria-hidden', 'true'); els.scrim.hidden = true;
   }
 
@@ -289,7 +294,7 @@
   function wire() {
     els.continueBtn.addEventListener('click', function () { openGame(BY[els.continueBtn._game] || G[0]); });
     $('progressBtn').addEventListener('click', openDrawer);
-    $('playerBtn').addEventListener('click', function () { openDrawer(); els.syncCode.scrollIntoView({ block: 'center' }); });
+    $('playerBtn').addEventListener('click', function (e) { openDrawer(e); els.syncCode.scrollIntoView({ block: 'center' }); });
     $('closeDrawer').addEventListener('click', closeDrawer);
     els.scrim.addEventListener('click', closeDrawer);
     els.filters.addEventListener('click', function (e) {
