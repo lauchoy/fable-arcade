@@ -2,6 +2,7 @@
    ?auto=1 attract bot completes a run; then host -> API -> restore is checked.
    Run: npm run test:e2e   (requires `npx playwright install chromium`) */
 import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -252,18 +253,32 @@ async function hostAndApiTest(browser) {
     out.stats = { players: stats.players, completions: stats.completions };
     const board = await (await fetch(BASE + '/api/leaderboard')).json();
     out.leaderboard = board.rows.length;
+    const groupedCode = await page.locator('#syncCode').textContent();
     await page.close();
-    // Fresh device: restore the same code from the server.
-    const ctx2 = await browser.newContext({ viewport: { width: 1200, height: 800 } });
-    const p2 = await ctx2.newPage();
-    await p2.goto(BASE + '/', { waitUntil: 'load' });
-    await p2.locator('#progressBtn').click();
-    await p2.locator('#restoreInput').fill(playerId);
-    await p2.locator('#restoreBtn').click();
-    await p2.locator('#restoreBtn').click();
-    await p2.waitForFunction(() => parseInt(document.getElementById('clearCount').textContent, 10) >= 1, null, { timeout: 15000 });
+    // Fresh devices: type both grouped formats and the compact code.
+    const restoreInputs = [
+      ['compact', playerId],
+      ['drawer-grouped', groupedCode],
+      ['lowercase hyphen-grouped', groupedCode.toLowerCase().replaceAll(' ', '-')]
+    ];
+    for (const [format, code] of restoreInputs) {
+      const ctx2 = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+      try {
+        const p2 = await ctx2.newPage();
+        await p2.goto(BASE + '/', { waitUntil: 'load' });
+        await p2.locator('#progressBtn').click();
+        const input = p2.locator('#restoreInput');
+        await input.pressSequentially(code);
+        const typedLength = (await input.inputValue()).length;
+        assert.equal(typedLength, code.length, `${format} restore input truncated from ${code.length} to ${typedLength} characters`);
+        await p2.locator('#restoreBtn').click();
+        await p2.locator('#restoreBtn').click();
+        await p2.waitForFunction(() => parseInt(document.getElementById('clearCount').textContent, 10) >= 1, null, { timeout: 15000 });
+      } finally {
+        await ctx2.close();
+      }
+    }
     out.restore = true;
-    await ctx2.close();
   } catch (e) { out.errors.push('integration: ' + String(e.message || e).split('\n')[0]); }
   await ctx.close().catch(() => {});
   return out;
