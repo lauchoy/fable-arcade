@@ -5,15 +5,83 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="../../assets/favicon.svg">
 <link rel="stylesheet" href="../shared/scene.css">
-<title>breakwater - The Thirteen</title>
+<link rel="stylesheet" href="./breakwater.css">
+<title>Breakwater - The Thirteen</title>
 </head>
 <body>
-<canvas id="stage" aria-label="Interactive 3D game"></canvas>
-<header class="hud"><div class="eyebrow">THE THIRTEEN / 67.JS</div><h1 id="title"></h1><p id="hint"></p></header>
-<section class="dock" aria-label="Game controls"><div id="status" role="status"></div><div id="controls"></div><div id="details"></div></section>
-<nav class="tools" aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Restart</button><button id="sound" type="button">Enable sound</button></nav>
-<section id="end" hidden aria-label="Game result"><div class="end-card"><div class="eyebrow">PROGRESS SAVED</div><h2>Game cleared</h2><p id="end-score"></p><button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button></div></section>
-<div id="loading" role="status">Loading the 3D scene.</div>
+<canvas id="stage" aria-label="Breakwater harbour" aria-describedby="hint" tabindex="0"></canvas>
+<header class="masthead">
+  <div class="eyebrow">THE THIRTEEN · NO. 13</div>
+  <h1 id="title">Breakwater</h1>
+  <ol class="route" aria-label="Point progress">
+    <li data-point="0">A <span>Market</span></li>
+    <li data-point="1">B <span>Bridge</span></li>
+    <li data-point="2">C <span>Yard</span></li>
+  </ol>
+</header>
+<nav class="menu" aria-label="Game menu">
+  <button id="briefing" type="button">Field guide</button>
+  <button id="back" type="button">All games</button>
+</nav>
+<section class="objective" aria-label="Current objective">
+  <div id="point-name" class="eyebrow"></div>
+  <p id="status" role="status"></p>
+  <div class="progress-slot">
+    <div id="progress-label"></div>
+    <progress id="progress" max="100" value="0" aria-labelledby="progress-label"></progress>
+  </div>
+</section>
+<div class="crosshair" aria-hidden="true"></div>
+<div id="warning" class="warning" aria-hidden="true" hidden>INCOMING · GET BEHIND COVER</div>
+<div id="ring-marker" class="waypoint" aria-hidden="true" hidden></div>
+<div id="crate-marker" class="waypoint equipment" aria-hidden="true" hidden>LAUNCHER</div>
+<div id="car-marker" class="waypoint hostile" aria-hidden="true" hidden>ARMOURED CAR</div>
+<p id="event" class="event" role="status"></p>
+<div id="movement" class="touch-pad active" aria-label="Movement controls"></div>
+<button id="fire" class="touch-fire active" type="button">Fire</button>
+<div class="instrument-panel">
+  <section class="vitals" aria-label="Kit status">
+    <div><span class="eyebrow">Health</span> <strong id="health">100</strong></div>
+    <div><span class="eyebrow" id="weapon-name">Rifle</span> <strong id="ammo">12 / 12</strong></div>
+  </section>
+  <section id="controls" class="actions" aria-label="Equipment">
+    <button id="reload" type="button">Reload <kbd>R</kbd></button>
+    <button id="launcher" type="button" aria-describedby="launcher-help">Launcher <kbd>2</kbd></button>
+    <button id="smoke-button" type="button" aria-describedby="smoke-help">Smoke <kbd>G</kbd></button>
+    <span id="launcher-help" class="sr-only"></span><span id="smoke-help" class="sr-only"></span>
+  </section>
+</div>
+<dialog id="guide" aria-labelledby="guide-title">
+  <div class="eyebrow">FIELD GUIDE · BREAKWATER</div>
+  <h2 id="guide-title">Three points. One squad.</h2>
+  <p id="hint"></p>
+  <p>At A, clear the guards and hold the marked ring. At B, take the launcher from the marked crate by the left cover. At C, smoke the crossing and stay in the ring while your squad moves up.</p>
+  <p>Checkpoints save on this device at B and C. Your clear goes in the arcade record.</p>
+  <div class="dialog-tools">
+    <button id="sound" type="button">Enable sound</button>
+    <label for="volume">Volume <input id="volume" type="range" min="0" max="100" value="65"></label>
+    <button id="restart" type="button">Restart from A</button>
+  </div>
+  <form method="dialog"><button autofocus>Return to harbour</button></form>
+</dialog>
+<dialog id="retry" aria-labelledby="retry-title">
+  <div class="eyebrow">CHECKPOINT RECOVERY</div>
+  <h2 id="retry-title">Regroup</h2><p id="retry-copy"></p>
+  <form method="dialog"><button autofocus>Retry point</button></form>
+</dialog>
+<section id="end" hidden role="dialog" aria-modal="true" aria-labelledby="end-title">
+  <div class="end-card">
+    <div class="eyebrow">OPERATION COMPLETE · 03/03</div>
+    <h2 id="end-title">Harbour secured</h2>
+    <ol id="debrief" aria-label="Operation debrief"></ol>
+    <p id="end-score"></p>
+    <button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button>
+  </div>
+</section>
+<section id="loading" aria-label="3D scene setup">
+  <p id="loading-message" role="status">Loading the harbour.</p>
+  <div id="fallback" hidden><button id="try-again" type="button">Try again</button><button id="leave" type="button">Back to all games</button></div>
+</section>
 <script src="../../assets/sdk.js"></script>
 <script src="../../assets/manifest.js"></script>
 <script type="module" src="./game.js"></script>

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
+import { checkBreakwaterInput, playBreakwater } from '../games/breakwater/playtest.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.E2E_PORT || 8091);
@@ -241,7 +242,8 @@ async function playGame(browser, g) {
       await p2.mouse.click(p.x, p.y);
     } else if (g.id === 'shareware-1996') {
       await firstButton(); await p2.locator('[data-pixel="68"]').click();
-    } else {
+    } else if (g.id === 'breakwater') await checkBreakwaterInput(p2);
+    else {
       await p2.keyboard.down('KeyW'); await p2.waitForTimeout(700); await p2.keyboard.up('KeyW');
       await p2.keyboard.down('ArrowRight'); await p2.waitForTimeout(400); await p2.keyboard.up('ArrowRight');
       await p2.mouse.move(640, 250); await p2.mouse.down(); await p2.waitForTimeout(700); await p2.mouse.up();
@@ -258,6 +260,7 @@ async function playGame(browser, g) {
         : id === 'crystal-tumbler' ? Math.abs(s.angle - 0.8) < 0.01
         : id === 'cork-gallery' ? s.fired > 0
         : id === 'shareware-1996' ? s.drawn
+        : id === 'breakwater' ? s.player[2] < 2.5 && s.fired > 0
         : s.player[2] < 2.5 && s.fired > 0 && s.yaw > 0;
     }, g.id, { timeout: 10000 });
     await p2.screenshot({ path: path.join(SHOTS, `${String(g.rank).padStart(2, '0')}-${g.id}-input.png`) });
@@ -573,6 +576,11 @@ try {
   for (const g of SELECTED) mobile.push(await responsiveTest(browser, g));
   console.log('390px checks: ' + mobile.map(m => `${m.id}:${m.errors.length ? 'FAIL' : 'ok'}`).join('  '));
   for (const m of mobile) if (m.errors.length) console.log('   ' + m.id + ': ' + m.errors.join('; '));
+  if (!mobileOnly && SELECTED.some(game => game.id === 'breakwater')) {
+    const run = await playBreakwater(browser, BASE, SHOTS, process.env.E2E_BREAKWATER_RECORD === '1');
+    console.log('Breakwater operation (desktop + 390px): ' + (run.completed ? 'PASS' : run.errors.join('\n')));
+    results.push(run);
+  }
   if (!ids && !mobileOnly) {
     const keyboard = await keyboardFocusTest(browser);
     console.log('\nKeyboard focus: ' + (keyboard.completed ? 'PASS' : '\n- ' + keyboard.errors.join('\n- ')));

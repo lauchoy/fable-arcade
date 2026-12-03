@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import {
+  HOLD_SECONDS, LOCKER, MAGAZINE, SMOKE_SECONDS, SQUAD_SECONDS, advanceCapture, checkpoint, decodeCheckpoint,
+  deploySmoke, enterPoint, namedStart, ringOf, toggleLauncher,
+} from './operation.js';
+
+const state = { enemies: Array.from({ length: 6 }, (_, id) => ({ id, area: Math.floor(id / 2) })) };
+const clearGuards = () => state.enemies.filter(enemy => enemy.area === state.area).forEach(enemy => { enemy.hp = 0; });
+
+assert.deepEqual(namedStart(new URLSearchParams('state=c&kit=low')), { area: 2, low: true });
+enterPoint(state, 0);
+state.player = ringOf(state);
+assert.match(toggleLauncher(state), /unlocks at B/);
+assert.match(deploySmoke(state), /reserved for C/);
+assert.equal(advanceCapture(state, HOLD_SECONDS), false, 'guards contest the ring');
+clearGuards();
+assert.equal(advanceCapture(state, HOLD_SECONDS / 2), false);
+state.player[0] = 2;
+assert.equal(advanceCapture(state, HOLD_SECONDS), false);
+assert.equal(state.capture, 0, 'leaving the ring interrupts the hold');
+
+enterPoint(state, 1, true);
+assert.equal(state.health, 18);
+assert.equal(state.ammo, 1);
+assert.match(toggleLauncher(state), /marked launcher crate/);
+state.player = [...LOCKER];
+assert.equal(toggleLauncher(state), '');
+assert.equal(state.equipped, true);
+state.player = ringOf(state);
+clearGuards();
+assert.equal(advanceCapture(state, HOLD_SECONDS), false, 'armour contests the ring');
+state.vehicleHp = 0;
+assert.equal(advanceCapture(state, HOLD_SECONDS), true);
+enterPoint(state, 1);
+assert.equal(state.vehicleHp, 2, 'a retry restores the vehicle');
+assert.equal(state.ammo, MAGAZINE);
+assert.equal(state.launcher, false);
+
+enterPoint(state, 2);
+assert.equal(state.vehicleHp, 0, 'the cleared bridge stays clear');
+assert.match(deploySmoke(state), /Clear the yard guards/);
+clearGuards();
+assert.match(deploySmoke(state), /Move within/);
+state.player = [0, 0, -23];
+assert.equal(deploySmoke(state), '');
+assert.equal(advanceCapture(state, SMOKE_SECONDS - 1), false);
+state.player = ringOf(state);
+assert.equal(advanceCapture(state, 0.5), false);
+assert(state.squad > 0);
+assert.equal(advanceCapture(state, 0.6), false);
+assert.equal(state.squad, 0, 'the squad falls back if smoke expires');
+assert.equal(deploySmoke(state), '');
+assert.equal(advanceCapture(state, SQUAD_SECONDS - 0.2), false);
+assert.equal(advanceCapture(state, 0.21), false);
+assert.equal(advanceCapture(state, HOLD_SECONDS), true);
+enterPoint(state, 2);
+assert.equal(state.smoke, 0);
+assert.equal(state.squad, 0);
+assert.equal(state.enemies[4].hp, 2);
+
+const saved = checkpoint(2, 1130, ['area-0', 'area-1', 'vehicle'], 34.2);
+assert.deepEqual(decodeCheckpoint(JSON.stringify(saved)), saved);
+for (const raw of ['{', '{}', null, JSON.stringify({ ...saved, version: 0 }), JSON.stringify({ ...saved, area: 3 })]) {
+  assert.equal(decodeCheckpoint(raw), null);
+}
+console.log('Breakwater logic passed: ring hold, armour and smoke gates, smoke fallback, full-kit retry, versioned checkpoints.');

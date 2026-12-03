@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { riverLevel, riverConnected, RIVER_PATHS } from '../games/shared/river.js';
 import { moveCircle, circleBlocked, segmentBox } from '../games/shared/worlds.js';
 import { optics } from '../games/shared/optics.js';
+import '../games/breakwater/operation.test.mjs';
 import {
   DELPHI_TRAILS,
   createDelphiState,

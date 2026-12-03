@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+
+const WAIT = { timeout: 25000 };
+const wait = (page, predicate, arg) => page.waitForFunction(predicate, arg, WAIT);
+const read = page => page.evaluate(() => window.__game.state);
+const ready = page => wait(page, () => window.__game?.frame > 0 && document.querySelector('#loading').hidden);
+
+function drive(page, touch) {
+  const send = (type, points) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  const press = async (button, key, force = false) => {
+    if (!touch) {
+      await page.keyboard.press(key);
+      return;
+    }
+    const b = await page.locator(button).boundingBox();
+    assert.ok(b, button + ' is visible');
+    assert.ok(force || await page.locator(button).getAttribute('aria-disabled') !== 'true', button + ' is available');
+    await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+  };
+  return {
+    press,
+    async forward(z) {
+      if (touch) {
+        const b = await page.getByRole('button', { name: 'Move forward' }).boundingBox();
+        await send('touchStart', [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }]);
+      } else await page.keyboard.down('KeyW');
+      try { await wait(page, z => window.__game.state.player[2] <= z, z); }
+      finally {
+        if (touch) await send('touchEnd', []);
+        else await page.keyboard.up('KeyW');
+      }
+    },
+    async aim(yaw, pitch) {
+      const { yaw: currentYaw, pitch: currentPitch } = await read(page);
+      let dx = (yaw - currentYaw) / (touch ? 0.006 : 0.003), dy = (currentPitch - pitch) / (touch ? 0.006 : 0.003);
+      while (Math.abs(dx) > 0.6 || Math.abs(dy) > 0.6) {
+        const center = { x: Math.round(page.viewportSize().width / 2), y: Math.round(page.viewportSize().height / 2) };
+        const width = Math.max(1, Math.abs(dx) / (center.x - 20), Math.abs(dy) / 115);
+        const x = Math.round(dx / width), y = Math.round(dy / width);
+        if (touch) {
+          await send('touchStart', [center]);
+          await send('touchMove', [{ x: center.x + x, y: center.y + y }]);
+          await send('touchEnd', []);
+        } else {
+          const { yaw, pitch } = await read(page);
+          await page.mouse.move(center.x, center.y);
+          await page.mouse.down({ button: 'right' });
+          await page.mouse.move(center.x + x, center.y + y);
+          await wait(page, ([oldYaw, oldPitch]) => {
+            const s = window.__game.state;
+            return Math.abs(s.yaw - oldYaw) > 0.001 || Math.abs(s.pitch - oldPitch) > 0.001;
+          }, [yaw, pitch]);
+          await page.mouse.up({ button: 'right' });
+        }
+        dx -= x; dy -= y;
+      }
+      await wait(page, ([yaw, pitch]) => Math.abs(window.__game.state.yaw - yaw) < 0.018
+        && Math.abs(window.__game.state.pitch - pitch) < 0.018, [yaw, pitch]);
+    },
+    async fire() {
+      await wait(page, () => !window.__game.state.cooldown && !window.__game.state.reload);
+      const { fired } = await read(page);
+      await press('#fire', 'Space');
+      await wait(page, fired => window.__game.state.fired > fired, fired);
+      assert.equal((await read(page)).fired, fired + 1, 'one tap fires one shot');
+    },
+  };
+}
+
+async function clearGuards(page, input) {
+  const { enemies, player, area } = await read(page);
+  for (const guard of enemies.filter(n => n.area === area && n.hp > 0)) {
+    const dx = guard.origin[0] - player[0], dz = guard.origin[2] - player[2];
+    await input.aim(Math.atan2(dx, -dz), Math.atan2(0.93 - 1.25, Math.hypot(dx, dz)));
+    await input.fire();
+    await input.fire();
+    assert.equal((await read(page)).enemies[guard.id].hp, 0);
+  }
+  await input.aim(0, 0);
+}
+
+export async function checkBreakwaterInput(page) {
+  await drive(page, null).forward(2.45);
+  await page.keyboard.down('ArrowRight');
+  try { await wait(page, () => window.__game.state.yaw > 0); }
+  finally { await page.keyboard.up('ArrowRight'); }
+  await page.mouse.move(640, 250);
+  await page.mouse.down();
+  try { await wait(page, () => window.__game.state.fired > 0); }
+  finally { await page.mouse.up(); }
+}
+
+export async function playBreakwater(browser, base, shots, record = false) {
+  const errors = [];
+  const url = base + '/games/breakwater/index.html';
+  for (const mobile of [false, true]) {
+    const mode = mobile ? 'touch' : 'desktop';
+    const viewport = mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 };
+    const context = await browser.newContext({
+      viewport, isMobile: mobile, hasTouch: mobile,
+      recordVideo: record ? { dir: shots, size: viewport } : undefined,
+    });
+    const page = await context.newPage();
+    const touch = mobile ? await context.newCDPSession(page) : null;
+    page.on('pageerror', error => errors.push(mode + ': ' + error.message));
+    const input = drive(page, touch);
+    const shot = (name) => page.screenshot({ path: path.join(shots, mode + '-' + name + '.png') });
+    let step = 'start';
+    try {
+      await page.goto(url);
+      await ready(page);
+      assert.equal(await page.locator('#launcher').getAttribute('aria-disabled'), 'true');
+      await input.press('#launcher', 'Digit2', true);
+      await wait(page, () => document.querySelector('#event').textContent.includes('unlocks at B'));
+      if (record) await shot('after');
+      assert.equal(await page.locator('#smoke-button').getAttribute('aria-disabled'), 'true');
+      await input.press('#smoke-button', 'KeyG', true);
+      await wait(page, () => document.querySelector('#event').textContent.includes('reserved for C'));
+      step = 'market';
+      await input.forward(-2.5);
+      await clearGuards(page, input);
+      await input.forward(-3.4);
+      await wait(page, () => window.__game.state.area === 1);
+      if (record) await shot('point-b');
+      if (!mobile) {
+        step = 'resume';
+        await page.reload();
+        await ready(page);
+        assert.equal((await read(page)).area, 1);
+        assert.match(await page.locator('#event').textContent(), /Checkpoint resumed/);
+      }
+      step = 'bridge rifle gate';
+      await input.fire();
+      assert.equal((await read(page)).vehicleHp, 2, 'rifle does not damage armour');
+      step = 'bridge launcher';
+      await input.forward(-10.65);
+      await input.press('#launcher', 'Digit2');
+      await wait(page, () => window.__game.state.equipped);
+      await input.fire();
+      assert.equal((await read(page)).vehicleHp, 1);
+      await input.fire();
+      assert.equal((await read(page)).vehicleHp, 0);
+      step = 'bridge guards and capture';
+      await input.forward(-13.1);
+      await clearGuards(page, input);
+      await input.forward(-14.4);
+      await wait(page, () => window.__game.state.area === 2);
+      if (record) await shot('point-c');
+      step = 'yard';
+      await input.forward(-24.1);
+      await clearGuards(page, input);
+      await input.press('#smoke-button', 'KeyG');
+      await wait(page, () => window.__game.state.smoke > 0);
+      await input.forward(-25.45);
+      await wait(page, () => window.__game.state.squad > 1.15);
+      if (record) await shot('squad-crossing');
+      await wait(page, () => window.__game.done);
+      assert.equal(await page.locator('#debrief li').count(), 3);
+      assert.equal(await page.locator('#again:focus').count(), 1);
+      assert.equal(await page.evaluate(() => localStorage.getItem('fable-arcade.breakwater.checkpoint.v1')), null);
+      if (record) await shot('debrief');
+    } catch (error) {
+      const state = await page.evaluate(() => {
+        const s = window.__game?.state;
+        return s && { player: s.player, yaw: s.yaw, pitch: s.pitch, health: s.health, fired: s.fired,
+          guards: s.enemies.map(enemy => enemy.hp), defeats: s.defeats, time: s.time, event: document.querySelector('#event').textContent };
+      }).catch(() => null);
+      errors.push(mode + ' ' + step + ': ' + error.message + '\n' + JSON.stringify(state));
+      await shot('error').catch(() => {});
+    } finally {
+      await context.close();
+      if (record) {
+        await page.video().saveAs(path.join(shots, mode + '-playthrough.webm'));
+        await page.video().delete();
+      }
+    }
+  }
+  const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+  try {
+    await page.goto(url + '?state=b&kit=low');
+    await ready(page);
+    const input = drive(page, null);
+    assert.equal((await read(page)).health, 18);
+    assert.equal((await read(page)).ammo, 1);
+    await input.forward(-10.65);
+    await input.press('#launcher', 'Digit2');
+    await input.fire();
+    assert.equal((await read(page)).vehicleHp, 1);
+    await input.press('#launcher', 'Digit2');
+    await input.fire();
+    assert.equal((await read(page)).ammo, 0);
+    await input.press('#reload', 'KeyR');
+    await wait(page, () => document.querySelector('#ammo').textContent.includes('Reloading'));
+    await page.getByRole('button', { name: 'Retry point' }).waitFor(WAIT);
+    const state = await read(page);
+    assert.equal(state.area, 1);
+    assert.equal(state.health, 100);
+    assert.equal(state.ammo, 12);
+    assert.equal(state.vehicleHp, 2);
+    assert.equal(state.launcher, false);
+    await page.getByRole('button', { name: 'Retry point' }).click();
+    await wait(page, () => document.activeElement.id === 'stage');
+  } catch (error) {
+    errors.push('low-kit vehicle retry: ' + error.message);
+  } finally { await page.close(); }
+  return { id: 'breakwater-operation', errors, completed: !errors.length };
+}
