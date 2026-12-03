@@ -146,6 +146,9 @@ async function playthrough(browser, touch) {
       assert.equal(stars, seconds <= 120 ? 2 : 1);
       assert.deepEqual(await page.evaluate(() => Arcade.progress().games['shareware-1996']), firstRecord);
       await shot('08-night-proof');
+      await page.reload();
+      await useComputer(page);
+      assert(await button(page, 'Print sprite').isEnabled(), 'a fresh replay must not erase the saved Reed Bay pass for unchanged art');
     }
     assert.deepEqual(errors, []);
   } finally {

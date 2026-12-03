@@ -109,7 +109,7 @@ export function computer(e) {
   function resetRoute() {
     s.position = [...routes[s.route].start];
     s.tokens = [false, false, false];
-    s.gameWon = s.tested[s.route];
+    s.gameWon = !replay && s.tested[s.route];
   }
   function changed(indices = allPixels) {
     if (e.done && (!replay || replay.finished !== undefined)) beginReplay();
@@ -145,10 +145,7 @@ export function computer(e) {
     content.querySelector('.message').textContent = text;
   }
   function selectRoute(index) {
-    if (e.done) {
-      beginReplay();
-      s.tested[index] = false;
-    }
+    if (e.done) beginReplay();
     s.route = index;
     s.spritePrinted = false;
     resetRoute();
@@ -263,9 +260,11 @@ export function computer(e) {
       s.nightOpen = true;
       save();
       mark('sprite', 100);
-      mark(s.route ? 'game-night' : 'game', 500);
       mark('print', 300);
-      if (!e.done) e.finish();
+      if (!e.done) {
+        e.mark(s.route ? 'game-night' : 'game', 500);
+        e.finish();
+      }
       else if (replay) {
         replay.finished ??= performance.now();
         const elapsed = (replay.finished - replay.started) / 1000;
@@ -302,7 +301,6 @@ export function computer(e) {
   again.onclick = () => {
     beginReplay();
     s.route = s.route ? 0 : 1;
-    s.tested[s.route] = false;
     s.spritePrinted = false;
     resetRoute();
     save();
