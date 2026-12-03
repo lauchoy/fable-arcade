@@ -229,7 +229,7 @@ export function manyHands(e) {
         if (!run.done && run.time >= BEATS.deliver) {
           run.done = true; s.completed++;
           e.mark('job-' + job.helper, 200); e.sound(420 + job.helper * 40);
-          if (live) storage(bookmarkKey, { done: [...done()] });
+          if (live) storage(bookmarkKey, { done: [...new Set([...(storage(bookmarkKey)?.done || []), ...done()])] });
         }
       }
       const state = run?.done ? 'done' : run ? 'working' : next === job && !s.finale ? 'next' : canStart(job, have, s.freePlay) ? 'ready' : 'locked';
