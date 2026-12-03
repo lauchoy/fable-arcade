@@ -1,5 +1,5 @@
 import { boot } from '../shared/scene-runtime.js';
-import { comb } from '../shared/products.js';
+import { comb } from './comb.js';
 
 boot('comb', comb).then(() => {
   document.querySelector('#loading').hidden = true;

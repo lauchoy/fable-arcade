@@ -13,6 +13,7 @@ const files = [
   'index.html', 'assets/host.js', 'assets/manifest.js', 'assets/sdk.js',
   ...ids.flatMap(id => [`games/${id}/game.js`, `games/${id}/index.html`]),
   'games/cork-gallery/gallery.js', 'games/cork-gallery/range.js',
+  'games/comb/comb.js', 'games/comb/pour.js',
   'games/tile-river/board.js', 'games/tile-river/river.js',
   ...['scene-runtime', 'products', 'films', 'computer', 'worlds'].map(name => `games/shared/${name}.js`)
 ];
