@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
+import { playBoxFort } from './box-fort.mjs';
 import { checkPinballVariants, playPinball } from '../games/under-the-glass/playthrough.mjs';
 import { checkCombRecords, playComb } from './comb-playthrough.mjs';
 import { WALLS, suggest } from '../games/tile-river/board.js';
@@ -53,8 +54,9 @@ async function waitForHealth() {
   }
   throw new Error('server did not start:\n' + serverLog);
 }
-async function playWorldInput(page) {
+async function playWorldInput(page, id) {
   const options = { timeout: 10000 };
+  if (id === 'box-fort') await page.getByRole('button', { name: 'Start patrol', exact: true }).click();
   await page.keyboard.down('KeyW');
   try {
     await page.waitForFunction(() => window.__game.state.player[2] < 2.5, null, options);
@@ -380,7 +382,7 @@ async function playGame(browser, g) {
       await firstButton(); await p2.locator('[data-pixel="68"]').click();
     } else if (pinball) {
       await playPinball(p2, { capture: pinballCapture(p2, 'desktop') });
-    } else if (WORLD_GAMES.includes(g.id)) await playWorldInput(p2);
+    } else if (WORLD_GAMES.includes(g.id)) await playWorldInput(p2, g.id);
     if (!WORLD_GAMES.includes(g.id)) await p2.waitForFunction(id => {
       const e = window.__game, s = e.state;
       return id === 'delphi' ? s.scanned.length > 0
@@ -490,9 +492,10 @@ async function frozenFrameTest(browser, g) {
   return { id: g.id, frozen: ok };
 }
 
-async function checkWorldTouchLook(page, touch, errors) {
+async function checkWorldTouchLook(page, touch, id, errors) {
+  if (id === 'box-fort') await page.getByRole('button', { name: 'Start patrol', exact: true }).tap();
   const state = () => page.evaluate(() => {
-    const { camera, state: { fired, charge } } = window.__game;
+    const { camera, state: { fired, charge = 0 } } = window.__game;
     return { aim: camera.target.map((v, i) => v - camera.eye[i]), fired, charge };
   });
   const waitFrames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -509,7 +512,7 @@ async function checkWorldTouchLook(page, touch, errors) {
   }
   if (aimed.fired !== before.fired || aimed.charge !== 0) errors.push('canvas drag fired or charged a shot');
 
-  const fire = page.getByRole('button', { name: 'Fire', exact: true });
+  const fire = page.getByRole('button', { name: id === 'box-fort' ? 'Fire rubber band' : 'Fire', exact: true });
   const box = await fire.boundingBox();
   const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(center.x, center.y);
@@ -719,7 +722,7 @@ async function responsiveTest(browser, g) {
         } finally {
           await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         }
-        if (!pinball) await checkWorldTouchLook(page, session, errors);
+        if (!pinball) await checkWorldTouchLook(page, session, g.id, errors);
       } finally {
         await session.detach();
       }
@@ -1030,6 +1033,7 @@ try {
   for (const g of SELECTED) mobile.push(await responsiveTest(browser, g));
   console.log('390px checks: ' + mobile.map(m => `${m.id}:${m.errors.length ? 'FAIL' : 'ok'}`).join('  '));
   for (const m of mobile) if (m.errors.length) console.log('   ' + m.id + ': ' + m.errors.join('; '));
+  if (!mobileOnly && SELECTED.some(g => g.id === 'box-fort')) await playBoxFort(browser, BASE, SHOTS);
   if (SELECTED.some(g => g.id === 'fast-lens')) {
     const lens = await fastLensPlaythroughTest(browser);
     console.log('Fast Lens section presets and keyboard/touch playthroughs: ' + (lens.completed ? 'PASS' : lens.errors.join('; ')));
