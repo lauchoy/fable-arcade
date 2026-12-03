@@ -30,7 +30,7 @@ The costs below belong to the source bundle. They are not costs of this rebuild.
 | 5 | 7 | Many hands | 110 min | $17.00 | Send eight helpers to work |
 | 6 | 8 | The seed | 110 min | $23.31 | Help a tree through five seasons |
 | 7 | 5 | The fast lens | 110 min | $27.13 | Focus the ray fan and open the section |
-| 8 | 6 | The crystal tumbler | 110 min | $35.53 | Match three light angles |
+| 8 | 6 | The crystal tumbler | 110 min | $35.53 | Match light and ice to save three settings |
 | 9 | 2 | The cork gallery | 150 min | $11.39 | Hit fifteen plates |
 | 10 | 9 | Shareware, 1996 | 150 min | $37.62 | Draw, play, and print a sprite |
 | 11 | 1 | Under the glass | 150 min | $33.18 | Drop targets and hold three rings |
@@ -144,7 +144,8 @@ Static checks and the strict copy audit passed with zero flags.
 
 These are procedural 3D prototypes. They are not full reproductions of every source requirement.
 There are no Cycles bakes, path-traced runtime scenes, or skinned soldiers.
-The crystal light streaks illustrate caustics; they are not traced physical caustics.
+The Crystal Tumbler saves cleared light settings on this device for free inspection.
+Its light streaks illustrate caustics; they are not traced physical caustics.
 The lens uses Snell-law rays through thirteen surfaces and seven elements.
 The films use short task-driven sequences, not full-length cinematic timelines.
 The river has six route puzzles. The named bridge, lock, whirlpool, and two-face levels do not yet implement all distinct source mechanics.

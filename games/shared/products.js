@@ -191,32 +191,3 @@ export function fastLens(e) {
     if (s.stable >= 1) e.finish();
   };
 }
-
-export function crystal(e) {
-  const s = e.state; s.angle = -0.9; s.stage = 0; s.hold = 0; s.ice = 0;
-  const targets = [0.4, 1.6, 2.8];
-  const light = e.range('Light angle', -Math.PI, Math.PI, 0.01, s.angle, v => { s.angle = v; });
-  e.button('Turn the ice', () => { s.ice += Math.PI / 3; e.mark('ice'); });
-  const views = productViews(e, [0, 0.95, 0], 2.6);
-  e.panel('<p>Move the light to each marked angle. Hold it steady. Press Space to turn the ice.</p>');
-  e.update = dt => {
-    if (e.keys.has('ArrowLeft')) s.angle -= dt;
-    if (e.keys.has('ArrowRight')) s.angle += dt;
-    if (e.pointer.right) s.angle += e.pointer.dx * 0.01;
-    if (e.pressed.has('Space')) { s.ice += Math.PI / 3; e.mark('ice'); }
-    if (e.auto && s.stage < 3) s.angle = mix(s.angle, targets[s.stage], Math.min(1, dt * 4));
-    light.value = s.angle;
-    views();
-    e.rotate('ice', [0, 1, 0], s.ice + Math.sin(e.t) * 0.03);
-    e.light = { ...e.scene.environment, lightDirection: [Math.cos(s.angle) * 5, 4, Math.sin(s.angle) * 5] };
-    for (let i = 0; i < 24; i++) {
-      const a = i / 24 * Math.PI * 2 + s.angle;
-      e.set('caustic-' + i, { translation: [Math.cos(a) * (1.5 + (i % 3) * 0.23), 0.002, Math.sin(a) * 1.5],
-        rotation: quat([0, 1, 0], -a), scale: [0.015, 0.006, 0.3 + 0.2 * Math.cos(a)] });
-    }
-    if (s.stage < 3 && (e.started || e.auto) && Math.abs(s.angle - targets[s.stage]) < 0.04) s.hold += dt; else s.hold = 0;
-    if (s.hold >= 0.8) { e.mark('light-' + s.stage, 250); s.stage++; s.hold = 0; }
-    e.status(s.stage < 3 ? 'Light ' + (s.stage + 1) + '/3. Set angle to ' + targets[s.stage].toFixed(2) + '.' : 'All light marks match.');
-    if (s.stage === 3) e.finish();
-  };
-}
