@@ -100,30 +100,6 @@ export function tarn(e) {
   };
 }
 
-export function comb(e) {
-  const s = e.state; s.fill = 0; s.streamX = 1.4; s.pouring = false; s.chapter = 0;
-  const pour = e.button('Start pouring', () => { s.pouring = !s.pouring; pour.textContent = s.pouring ? 'Stop pouring' : 'Start pouring'; });
-  e.range('Jar view', 0, 1, 0.01, 0, v => { s.chapter = v; });
-  e.panel('<p>Guide the honey into the open jar. Keep the thread over the centre.</p>');
-  e.wheel = delta => { s.chapter = clamp(s.chapter + Math.sign(delta) * 0.1, 0, 1); };
-  e.update = dt => {
-    if (e.auto && !s.pouring) pour.click();
-    const target = e.auto ? 0 : e.pointer.nx * 3;
-    s.streamX = mix(s.streamX, target, Math.min(1, dt * 4));
-    e.rotate('jar', [0, 1, 0], s.chapter * Math.PI * 2);
-    for (let i = 0; i < 18; i++) {
-      const x = s.streamX * (1 - i / 24) + Math.sin(e.t * 4 - i * 0.4) * 0.025;
-      e.set('thread-' + i, { translation: [x, 2 + i * 0.12, 0] });
-      e.scale('thread-' + i, s.pouring ? 1 : 0.12);
-    }
-    if (s.pouring && Math.abs(s.streamX) < 0.6 && !e.done) s.fill = clamp(s.fill + dt * 0.16, 0, 1);
-    e.set('fill', { translation: [0, 0.23 + s.fill * 0.7, 0], scale: [0.85, 0.06 + s.fill * 1.4, 0.85] });
-    for (let i = 1; i <= 3; i++) if (s.fill >= i / 3) e.mark('fill-' + i, 250);
-    e.status('Jar ' + Math.round(s.fill * 100) + '% full. ' + (Math.abs(s.streamX) < 0.6 ? 'The thread is inside.' : 'Move the thread to the centre.'));
-    if (s.fill >= 1) e.finish();
-  };
-}
-
 function productViews(e, target, radius) {
   let yaw = 0, view = clamp(Math.trunc(Number(e.params.get('view')) || 1), 1, 4);
   const presets = [[1, 0.55, 1.2], [0.02, 1.8, 0.02], [0.05, 0.2, 1.7], [0.7, 0.3, 0.7]];

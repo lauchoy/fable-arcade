@@ -135,6 +135,8 @@ Static checks and the strict copy audit passed with zero flags.
 
 ## Test URLs
 
+To try The Tile River, run `npm start` and open [the game](http://localhost:8080/games/tile-river/index.html?seed=7).
+
 - `?auto=1`: play through the normal rules with a bot.
 - `?t=4.2`: freeze the animation clock without recording progress.
 - `?seed=7`: select the puzzle seed.
@@ -151,7 +153,7 @@ The Crystal Tumbler saves cleared light settings on this device for free inspect
 Its light streaks illustrate caustics; they are not traced physical caustics.
 The lens uses Snell-law rays through thirteen surfaces and seven elements.
 The films use short task-driven sequences, not full-length cinematic timelines.
-The river has six route puzzles. The named bridge, lock, whirlpool, and two-face levels do not yet implement all distinct source mechanics.
+The river teaches bridges, tide locks, one-way whirlpools, and two-face tiles across six walls, then combines them on the final wall.
 Product pages do not contain every source section. The gallery uses fifteen plates, not the full source round and prize mechanisms.
 The squad uses procedural animation, not tactical cover AI.
 
