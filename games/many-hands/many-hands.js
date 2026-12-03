@@ -267,7 +267,7 @@ export function manyHands(e) {
         e.scale('part-' + i, 1 + glow * (s.reduceMotion ? 0.25 : 0.7));
       });
       if (s.finale >= FINALE_END && !e.done) {
-        e.finish(); storage(bookmarkKey, null);
+        e.finish(); if (live) storage(bookmarkKey, null);
         caption('The music box plays for the whole workshop.');
         document.querySelector('#replays button')?.focus({ preventScroll: true });
       }
