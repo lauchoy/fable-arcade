@@ -58,16 +58,20 @@ async function missPoint(page) {
 
 async function assertFit(page) {
   await waitFrames(page, 2);
-  const clipped = await page.evaluate(() => {
+  const bounds = await page.evaluate(() => {
     const e = window.__game;
-    return e.state.targets.filter(({ center: [x, y, z], travel }) => {
-      return [-1, 1].some(sign => {
-        const p = e.project([x + sign * (travel + 0.37), y + sign * 0.37, z]);
-        return p.x < 3 || p.x > e.w - 3 || p.y < 3 || p.y > e.h - 3;
-      });
-    }).map(t => t.id);
+    return e.state.targets.map(({ id, center: [x, y, z], travel }) => {
+      const [rx, ry] = e.nodes.get('plate-' + id).scale;
+      const left = e.project([x - travel - rx, y, z]).x;
+      const right = e.project([x + travel + rx, y, z]).x;
+      const top = e.project([x, y + ry, z]).y;
+      const bottom = e.project([x, y - ry, z]).y;
+      return { id, fits: left >= 3 && right <= e.w - 3 && top >= 3 && bottom <= e.h - 3,
+        size: Math.min(bottom - top, e.project([x + rx, y, z]).x - e.project([x - rx, y, z]).x) };
+    });
   });
-  assert.deepEqual(clipped, [], 'the full target travel must fit the stage');
+  assert.deepEqual(bounds.filter(plate => !plate.fits), [], 'the full target travel must fit the stage');
+  assert.deepEqual(bounds.filter(plate => plate.size < 44), [], 'all plates must be at least 44 CSS pixels');
 }
 
 async function waitFrames(page, count) {
@@ -131,6 +135,7 @@ async function clearRound(page, touch, round) {
 }
 
 export async function playCorkGallery(page, touch, shot = async () => {}) {
+  await assertFit(page);
   await shot('01-practice');
   await playPractice(page, touch);
   await shot('02-practice-hit');

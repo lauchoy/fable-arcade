@@ -3,11 +3,11 @@ export const ROUNDS = [
   { name: 'Moving rail', supply: 9, tip: 'Aim a little ahead of a moving plate.' },
   { name: 'Near & far', supply: 8, tip: 'Aim higher for plates on the back shelf.' },
 ];
+export const PLATE_RADIUS = 0.5;
 
 const speed = 26;
 const gravity = 9;
 const backboard = -3.3;
-const radius = 0.37;
 
 export function createRange() {
   return {
@@ -75,7 +75,7 @@ export function advanceRange(s, dt) {
     if (age < shot.age || age > end || age >= impactTime) continue;
     const point = trajectory(shot, age);
     const center = targetAt(target, time + age - shot.age);
-    if (Math.hypot(point[0] - center[0], point[1] - center[1]) <= radius) {
+    if (Math.hypot(point[0] - center[0], point[1] - center[1]) <= PLATE_RADIUS) {
       hit = target;
       impactTime = age;
     }

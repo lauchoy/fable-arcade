@@ -15,7 +15,7 @@
 </header>
 <main class="cabinet">
   <div class="board">
-    <div><div class="eyebrow">THE RANGE</div><strong id="station">Practice</strong></div>
+    <div><div class="eyebrow stall-sign">BRASS &amp; CORK</div><strong id="station">Practice</strong></div>
     <div><div class="eyebrow">PLATES</div><strong id="plates">—</strong></div>
     <div><div class="eyebrow">CORKS</div><strong id="corks">∞</strong></div>
     <div><div class="eyebrow">POINTS</div><strong id="points">—</strong></div>
@@ -26,7 +26,7 @@
     <div id="drop-guide" class="drop-guide" aria-hidden="true"></div>
     <div id="cork-flight" class="cork-flight" hidden aria-hidden="true"></div>
     <div id="impact" class="impact" hidden aria-hidden="true"></div>
-    <div class="range-label"><span>BRASS &amp; CORK</span><span>•</span><span id="range-tag">NO SCORE</span></div>
+    <div class="range-label" id="range-tag">NO SCORE</div>
     <section id="round-card" class="round-card" hidden aria-labelledby="round-heading">
       <div class="eyebrow" id="round-kicker"></div>
       <h2 id="round-heading"></h2>
@@ -46,8 +46,8 @@
 </main>
 <section id="end" hidden role="dialog" aria-modal="true" aria-labelledby="end-heading">
   <div class="end-card"><div class="eyebrow">BRASS &amp; CORK / SCORE TICKET</div><h2 id="end-heading">Game cleared</h2>
-    <p id="end-score"></p><p id="end-stats"></p><p id="end-prize"></p>
-    <button id="again" class="action" type="button">Play again</button><button id="exit" type="button">All games</button>
+    <div class="score-ticket"><p id="end-score"></p><p id="end-stats"></p></div><p id="end-prize"></p>
+    <div class="end-actions"><button id="again" class="action" type="button">Play again</button><button id="exit" type="button">All games</button></div>
   </div>
 </section>
 <div id="loading" role="status">Loading the 3D scene.</div>

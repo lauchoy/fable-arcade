@@ -1,9 +1,11 @@
 import { clamp, quat } from '../shared/scene-runtime.js';
-import { ROUNDS, advanceRange, aimFor, createRange, launch, prizeFor, runStats, startRound, targetAt, trajectory } from './range.js';
+import { PLATE_RADIUS, ROUNDS, advanceRange, aimFor, createRange, launch, prizeFor, runStats, startRound, targetAt, trajectory } from './range.js';
 
 const RECORD_KEY = 'fable-arcade.cork-gallery.v1';
 const PRIZES = ['', 'Blue ribbon', 'Brass rosette'];
 const AIM_LIMIT = 0.03;
+const PLATE_LIFT = PLATE_RADIUS + 0.06;
+const COUNTER_GUN = [2.6, 0.53, 1.15];
 
 function readRecord() {
   try {
@@ -26,6 +28,7 @@ export function gallery(e) {
     'ribbon', 'rosette', 'cabinet-record', 'end-stats', 'end-prize', 'again',
   ].map(id => [id, document.getElementById(id)]));
   const origin = e.camera.eye;
+  origin[1] = e.camera.target[1] = 2.65;
   const shelves = [0, 5, 10].map(id => e.base.get('target-' + id).translation);
   const ids = Array.from({ length: 15 }, (_, i) => i);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -37,14 +40,36 @@ export function gallery(e) {
     const [x, y, z] = e.base.get('target-' + id).translation;
     const [, shelfY, shelfZ] = round === 2 ? shelves[[2, 0, 2, 1, 0][id % 5]] : [x, y, z];
     const points = (round + 1) * 100 + (round === 2 ? Math.round(-shelfZ * 50) : 0);
-    return { id, center: [x, shelfY + 0.35, shelfZ], travel: round === 1 ? 0.31 : 0, points };
+    return { id, center: [x * 1.3 / 1.55, shelfY + PLATE_LIFT, shelfZ], travel: round === 1 ? 0.31 : 0, points };
+  }
+
+  const rounds = ROUNDS.map((_, round) => ids.slice(round * 5, round * 5 + 5).map(id => makeTarget(id, round)));
+  const framing = rounds.flatMap(targets => targets.flatMap(target => {
+    const [x, y, z] = target.center;
+    const extent = target.travel + PLATE_RADIUS;
+    const aimY = aimFor(origin, target, 0)[1];
+    return [[x - extent, y - PLATE_RADIUS, z], [x + extent, Math.max(y + PLATE_RADIUS, aimY), z]];
+  }));
+  e.hide('stall');
+  e.hide('floor');
+  e.set('backboard', { translation: [0, 2.65, -3.5], scale: [9.75, 12, 0.3] });
+  e.set('counter', { translation: [0, 0.08, 1.0], scale: [7.8, 0.3, 0.74] });
+  shelves.forEach(([, y, z], i) => {
+    e.set('shelf-' + i, { translation: [0, y - 0.08, z], scale: [7.1, 0.12, 0.38] });
+  });
+  for (const id of ids) {
+    e.set('plate-' + id, { translation: [0, PLATE_LIFT, 0] });
+    e.set('bull-' + id, { translation: [0, PLATE_LIFT, 0.08] });
   }
 
   function selectTargets(targets) {
     s.targets = targets;
     const visible = new Set(targets.map(t => t.id));
     for (const id of ids) {
-      for (const part of ['plate-', 'bull-', 'hinge-']) e.hide(part + id, !visible.has(id));
+      const show = visible.has(id);
+      e.scale('plate-' + id, show ? [PLATE_RADIUS / e.base.get('plate-' + id).scale[0], PLATE_RADIUS / e.base.get('plate-' + id).scale[1], 1] : 0.0001);
+      e.scale('bull-' + id, show ? [1.42, 1.42, 1] : 0.0001);
+      e.hide('hinge-' + id, !show);
     }
   }
 
@@ -79,7 +104,7 @@ export function gallery(e) {
 
   function openRound(index) {
     if (s.phase === 'practice') e.elapsed = 0;
-    const targets = ids.slice(index * 5, index * 5 + 5).map(id => makeTarget(id, index));
+    const targets = rounds[index].map(target => ({ ...target }));
     startRound(s, index, targets);
     selectTargets(targets);
     moveAim(0.5, 0.5);
@@ -96,10 +121,10 @@ export function gallery(e) {
     height = e.h;
     if (width < 1 || height < 1) return;
     e.camera.fov = 46;
-    let ratio = 1;
-    for (const [x, y, z] of [[-3.78, 1, 0], [3.78, 1, 0], [-3.78, 4.2, -1.8], [3.78, 4.2, -1.8]]) {
-      const p = e.project([x, y, z]);
-      ratio = Math.max(ratio, Math.abs(p.x - width / 2) / (width * 0.43), Math.abs(p.y - height / 2) / (height * 0.4));
+    let ratio = 0;
+    for (const point of framing) {
+      const p = e.project(point);
+      ratio = Math.max(ratio, Math.abs(p.x - width / 2) / (width * 0.46), Math.abs(p.y - height / 2) / (height * 0.43));
     }
     e.camera.fov = Math.atan(Math.tan(46 * Math.PI / 360) * ratio) * 360 / Math.PI;
   }
@@ -173,10 +198,9 @@ export function gallery(e) {
     for (const target of s.targets) {
       const [x, y, z] = targetAt(target, s.roundTime);
       const fall = !target.hit ? 0 : reducedMotion ? Math.PI / 2 : Math.min(Math.PI / 2, (s.roundTime - target.at) * 7);
-      e.set('target-' + target.id, { translation: [x, y - 0.35, z], rotation: quat([1, 0, 0], -fall) });
+      e.set('target-' + target.id, { translation: [x, y - PLATE_LIFT, z], rotation: quat([1, 0, 0], -fall) });
     }
-    const position = e.base.get('gun').translation;
-    e.set('gun', { translation: [position[0], position[1], position[2] + recoil], rotation: quat([0, 1, 0], (0.5 - aim[0]) * 0.8) });
+    e.set('gun', { translation: [COUNTER_GUN[0], COUNTER_GUN[1], COUNTER_GUN[2] + recoil], rotation: quat([0, 1, 0], (0.5 - aim[0]) * 0.8) });
     const aiming = ['practice', 'round'].includes(s.phase);
     dom.reticle.hidden = !aiming;
     if (aiming) place(dom.reticle, aim[0] * e.w, aim[1] * e.h);
