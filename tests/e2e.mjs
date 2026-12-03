@@ -18,6 +18,7 @@ const DATA = process.env.E2E_DATA || '/tmp/fable-arcade-e2e-data';
 const sandbox = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'assets/manifest.js'), 'utf8'), sandbox);
 const GAMES = sandbox.window.ARCADE_GAMES;
+const WORLD_GAMES = ['under-the-glass', 'box-fort', 'breakwater'];
 const only = process.argv.find(a => a.startsWith('--game='));
 const many = process.argv.find(a => a.startsWith('--games='));
 const hostOnly = process.argv.includes('--host-only');
@@ -44,6 +45,34 @@ async function waitForHealth() {
   }
   throw new Error('server did not start:\n' + serverLog);
 }
+async function playWorldInput(page, id) {
+  const options = { timeout: 10000 };
+  await page.keyboard.down('KeyW');
+  try {
+    await page.waitForFunction(() => window.__game.state.player[2] < 2.5, null, options);
+  } finally {
+    await page.keyboard.up('KeyW');
+  }
+  await page.keyboard.down('ArrowRight');
+  try {
+    await page.waitForFunction(() => window.__game.state.yaw > 0, null, options);
+  } finally {
+    await page.keyboard.up('ArrowRight');
+  }
+  await page.mouse.move(640, 250);
+  await page.mouse.down();
+  try {
+    if (id === 'under-the-glass') {
+      await page.waitForFunction(() => window.__game.state.charge > 0, null, options);
+    } else {
+      await page.waitForFunction(() => window.__game.state.fired > 0, null, options);
+    }
+  } finally {
+    await page.mouse.up();
+  }
+  await page.waitForFunction(() => window.__game.state.fired > 0, null, options);
+}
+
 async function finishSeedStory(page, touch) {
   const viewport = touch ? 'touch' : 'desktop';
   const choose = async (label, key = 'Space') => {
@@ -244,12 +273,8 @@ async function playGame(browser, g) {
       await p2.mouse.click(p.x, p.y);
     } else if (g.id === 'shareware-1996') {
       await firstButton(); await p2.locator('[data-pixel="68"]').click();
-    } else {
-      await p2.keyboard.down('KeyW'); await p2.waitForTimeout(700); await p2.keyboard.up('KeyW');
-      await p2.keyboard.down('ArrowRight'); await p2.waitForTimeout(400); await p2.keyboard.up('ArrowRight');
-      await p2.mouse.move(640, 250); await p2.mouse.down(); await p2.waitForTimeout(700); await p2.mouse.up();
-    }
-    await p2.waitForFunction(id => {
+    } else if (WORLD_GAMES.includes(g.id)) await playWorldInput(p2, g.id);
+    if (!WORLD_GAMES.includes(g.id)) await p2.waitForFunction(id => {
       const e = window.__game, s = e.state;
       return id === 'delphi' ? s.scanned.length > 0
         : id === 'tile-river' ? s.moves > 0
@@ -260,8 +285,7 @@ async function playGame(browser, g) {
         : id === 'fast-lens' ? s.aperture === 0.8
         : id === 'crystal-tumbler' ? Math.abs(s.angle - 0.8) < 0.01
         : id === 'cork-gallery' ? s.fired > 0
-        : id === 'shareware-1996' ? s.drawn
-        : s.player[2] < 2.5 && s.fired > 0 && s.yaw > 0;
+        : id === 'shareware-1996' && s.drawn;
     }, g.id, { timeout: 10000 });
     await p2.screenshot({ path: path.join(SHOTS, `${String(g.rank).padStart(2, '0')}-${g.id}-input.png`) });
     const after = await p2.evaluate(() => ({ frame: window.__arcadeEnv ? window.__arcadeEnv.frame : 0, started: window.__arcadeEnv ? window.__arcadeEnv.started : false }));
@@ -381,16 +405,21 @@ async function responsiveTest(browser, g) {
       }
       await page.waitForFunction(() => window.__game.state.moves === 4);
     }
-    if (['under-the-glass', 'box-fort', 'breakwater'].includes(g.id)) {
+    if (WORLD_GAMES.includes(g.id)) {
       const button = page.getByRole('button', { name: 'Move forward', exact: true });
       const box = await button.boundingBox();
       const session = await ctx.newCDPSession(page);
-      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
-      await page.waitForTimeout(800);
-      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      if (!await page.evaluate(() => window.__game.state.player[2] < 2.8)) errors.push('touch forward control did not move the player');
-      await checkWorldTouchLook(page, session, g.id, errors);
-      await session.detach();
+      try {
+        await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+        try {
+          await page.waitForFunction(() => window.__game.state.player[2] < 2.8, null, { timeout: 10000 });
+        } finally {
+          await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        }
+        await checkWorldTouchLook(page, session, g.id, errors);
+      } finally {
+        await session.detach();
+      }
     }
     await page.screenshot({ path: path.join(SHOTS, `${g.id}-mobile.png`) });
     if (comb) await checkCombRecords(page, true);
