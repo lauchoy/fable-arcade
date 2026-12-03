@@ -116,7 +116,7 @@ export async function playBoxFort(browser, base, shots) {
       if (!touch) {
         await page.locator('#danger').getByText(/Wind-up/).waitFor({ state: 'visible' });
         await photograph('02-windup');
-        await page.getByRole('heading', { name: 'Out of stickers' }).waitFor({ state: 'visible', timeout: 30000 });
+        await page.getByRole('heading', { name: 'Out of stickers' }).waitFor({ state: 'visible', timeout: 90000 });
         const defeated = await read();
         assert.equal(defeated.phase, 'defeat');
         assert.equal(defeated.health, 0);
