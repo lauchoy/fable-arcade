@@ -104,6 +104,14 @@ export async function playBoxFort(browser, base, shots) {
         assert.deepEqual(after.player, canceled.player, 'canceled touch cannot stay held');
       }
       await tap('Start patrol');
+      if (!touch) {
+        await page.evaluate(() => {
+          const canvas = document.querySelector('#stage');
+          canvas.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
+          canvas.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true }));
+        });
+        await wait(() => window.__game.state.fired === 1);
+      }
       await moveTo(0, 0.3);
       if (!touch) {
         await page.locator('#danger').getByText(/Wind-up/).waitFor({ state: 'visible' });

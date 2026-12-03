@@ -250,7 +250,7 @@ function setup(e) {
     s.yaw = angle(s.yaw + (held('ArrowRight') - held('ArrowLeft')) * dt * 1.65);
     s.pitch = clamp(s.pitch + (held('ArrowUp') - held('ArrowDown')) * dt * 1.4, -1.12, 1.12);
     const input = { forward: held('KeyW') - held('KeyS'), side: held('KeyD') - held('KeyA'),
-      fire: held('Space') || trigger !== null || tapFire,
+      fire: held('Space') || e.pressed.has('Space') || trigger !== null || tapFire,
       reload: e.pressed.has('KeyR') || reload };
     if (dt > 0) { reload = false; tapFire = false; }
     return input;
