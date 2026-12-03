@@ -155,8 +155,9 @@ export function battle(e, presentation, start, lifecycle) {
 
   function updateThreats(targetHeight) {
     s.threats = 0;
-    if (touch.matches && !e.auto && engagedAt === null) return false;
-    const time = s.time - (engagedAt ?? 0);
+    const touchCombat = touch.matches && !e.auto;
+    if (touchCombat && engagedAt === null) return false;
+    const time = touchCombat ? (s.time - engagedAt) * 0.7 : s.time;
     for (const enemy of s.enemies) {
       if (enemy.area !== s.area || !enemy.hp) continue;
       const from = targetOf(enemy);
@@ -166,7 +167,7 @@ export function battle(e, presentation, start, lifecycle) {
       }
       if (time >= enemy.nextFire) {
         enemy.nextFire = time + 3.4;
-        if (threat(from, 14, 'A guard', targetHeight)) return true;
+        if (threat(from, touchCombat ? 8 : 14, 'A guard', targetHeight)) return true;
       } else if (enemy.nextFire - time < 0.65) s.threats++;
     }
     const source = s.area === 1 && s.vehicleHp ? [0, 1.95, VEHICLE[2] + 1.8]
@@ -174,7 +175,7 @@ export function battle(e, presentation, start, lifecycle) {
     if (source && flatDistance(s.player, source) <= 14 && exposed(source, eyeOf(s, targetHeight))) {
       if (time >= towerNext) {
         towerNext = time + 3.2;
-        if (threat(source, 24, s.area === 1 ? 'The armoured car' : 'The tower', targetHeight)) return true;
+        if (threat(source, touchCombat ? 14 : 24, s.area === 1 ? 'The armoured car' : 'The tower', targetHeight)) return true;
       } else if (towerNext - time < 0.75) s.threats++;
     } else towerNext = Math.max(towerNext, time + 0.85);
     return false;
