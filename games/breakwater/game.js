@@ -4,7 +4,6 @@ import { CHECKPOINT_KEY, checkpoint, decodeCheckpoint, namedStart } from './oper
 import { hud, store } from './presentation.js';
 
 const byId = id => document.getElementById(id);
-const restart = () => { store(CHECKPOINT_KEY, null); location.href = location.pathname; };
 byId('try-again').onclick = () => location.reload();
 byId('leave').onclick = () => Arcade.exit();
 
@@ -12,11 +11,15 @@ boot('breakwater', e => {
   e.renderer.pixelRatio = Math.min(e.renderer.pixelRatio, 1);
   e.scene.apply([{ type: 'set-effects', effects: { ...e.scene.effects, ambientOcclusion: 0 } }], { expectedRevision: e.scene.revision });
   const practice = e.auto || e.frozen || e.params.has('state') || e.params.has('kit') || e.params.has('view');
+  const restart = () => {
+    if (!practice) store(CHECKPOINT_KEY, null);
+    location.href = location.pathname + (practice ? '?state=a' : '');
+  };
   const saved = practice ? null : decodeCheckpoint(store(CHECKPOINT_KEY));
   const start = saved ? { area: saved.area, resumed: true } : namedStart(e.params);
   if (saved) { e.score = saved.score; e.state.marks = saved.marks; e.elapsed = saved.seconds; }
   const presentation = hud(e, restart);
-  byId('again').onclick = restart;
+  byId('again').onclick = practice ? () => location.reload() : restart;
   battle(e, presentation, start, {
     save() {
       if (!practice) store(CHECKPOINT_KEY, checkpoint(e.state.area, e.score, e.state.marks, e.elapsed));

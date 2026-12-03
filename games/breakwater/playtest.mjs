@@ -1,10 +1,28 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { CHECKPOINT_KEY, checkpoint } from './operation.js';
 
 const WAIT = { timeout: 25000 };
 const wait = (page, predicate, arg) => page.waitForFunction(predicate, arg, WAIT);
 const read = page => page.evaluate(() => window.__game.state);
 const ready = page => wait(page, () => window.__game?.frame > 0 && document.querySelector('#loading').hidden);
+
+async function checkPracticeReplay(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+  const saved = checkpoint(1, 700, ['area-0'], 20);
+  try {
+    await page.goto(url + '?state=c&auto=1');
+    await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)), [CHECKPOINT_KEY, saved]);
+    await wait(page, () => window.__game?.done);
+    await page.locator('#again').click();
+    await ready(page);
+    assert.equal((await read(page)).area, 2);
+    assert.deepEqual(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), CHECKPOINT_KEY), saved);
+    await page.goto(url);
+    await ready(page);
+    assert.equal((await read(page)).area, 1, 'replaying practice leaves the campaign checkpoint intact');
+  } finally { await page.close(); }
+}
 
 function drive(page, touch) {
   const send = (type, points) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points });
@@ -205,5 +223,7 @@ export async function playBreakwater(browser, base, shots, record = false) {
   } catch (error) {
     errors.push('low-kit vehicle retry: ' + error.message);
   } finally { await page.close(); }
+  try { await checkPracticeReplay(browser, url); }
+  catch (error) { errors.push('practice replay: ' + error.message); }
   return { id: 'breakwater-operation', errors, completed: !errors.length };
 }
