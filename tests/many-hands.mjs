@@ -89,6 +89,10 @@ try {
   await page.goto(URL + '?r=1');
   await page.waitForFunction(() => window.__game && document.querySelector('#loading').hidden);
   assert.equal((await state(page)).completed, 0, 'the arcade Restart (?r=) starts a fresh run');
+  await page.evaluate(() => localStorage.setItem('fable-arcade.many-hands.bookmark.v1.' + Arcade.player().id, JSON.stringify({ done: ['draw'] })));
+  await page.reload();
+  await page.waitForFunction(() => window.__game && document.querySelector('#loading').hidden);
+  assert.equal((await state(page)).completed, 1, 'reloading after an arcade Restart resumes');
   assert.deepEqual(errors, []);
   await context.close();
 

@@ -140,8 +140,13 @@ export function manyHands(e) {
   const restart = document.querySelector('#restart');
   restart.onclick = () => { storage(bookmarkKey, null); location.reload(); };
 
-  // The arcade's Restart reloads the frame with ?r=, which starts a fresh run.
-  if (live && e.params.has('r')) storage(bookmarkKey, null);
+  // The arcade's Restart loads the frame with ?r=, which starts a fresh run once; later reloads resume.
+  if (live && e.params.has('r')) {
+    storage(bookmarkKey, null);
+    const url = new URL(location.href);
+    url.searchParams.delete('r');
+    history.replaceState(history.state, '', url);
+  }
   if (live) {
     const saved = storage(bookmarkKey);
     const ids = new Set(Array.isArray(saved?.done) ? saved.done : []);
