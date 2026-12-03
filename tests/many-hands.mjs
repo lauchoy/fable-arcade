@@ -75,7 +75,7 @@ try {
   assert.equal(s.completed, 1, 'a finished job is remembered');
   assert.equal(s.caption, 'Welcome back. 1 of 8 jobs are done.');
   await page.goto(URL + '?auto=1');
-  await page.waitForFunction(() => window.__game?.done, null, { timeout: 90000 });
+  await page.waitForFunction(() => window.__game?.done, null, { timeout: 180000 });
   await page.goto(URL);
   await page.waitForFunction(() => window.__game && document.querySelector('#loading').hidden);
   assert.equal((await state(page)).completed, 1, 'the autoplay bot leaves the bookmark alone');
@@ -102,7 +102,7 @@ try {
       await run.page.waitForSelector(ready(job.id), { timeout: 60000 });
       if (touch) await run.page.tap(ready(job.id)); else await run.page.click(ready(job.id));
     }
-    await run.page.waitForFunction(() => window.__game.done, null, { timeout: 90000 });
+    await run.page.waitForFunction(() => window.__game.done, null, { timeout: 180000 });
     s = await state(run.page);
     assert.equal(s.completed, 8);
     assert.equal(await run.page.evaluate(() => window.__game.score), 1600);

@@ -30,12 +30,13 @@ export function manyHands(e) {
 
   const geo = JOBS.map(job => {
     const i = job.helper, home = [...e.base.get('helper-' + i).translation];
-    const bench = [...e.base.get('workbench-' + i).translation];
-    const toBox = Math.hypot(bench[0], bench[2]);
+    const { translation: bench, scale } = e.base.get('workbench-' + i);
+    // Stand in front of the bench face nearest the box, clear of the tabletop.
+    const front = Math.sign(bench[2]) * (scale[2] / 2 + 0.4);
     const angle = Math.atan2(home[2], home[0]);
     return {
       home, rest: [...e.base.get('part-' + i).translation],
-      spot: [bench[0] - bench[0] / toBox * 0.75, 0, bench[2] - bench[2] / toBox * 0.75],
+      bench: [bench[0], 0, bench[2]], spot: [bench[0], 0, bench[2] - front],
       drop: [Math.cos(angle) * 1.75, 0, Math.sin(angle) * 1.3],
       gather: [Math.cos(angle) * 1.95, 0, Math.sin(angle) * 1.5],
       slot: [Math.cos(angle) * 0.78, 0.9, Math.sin(angle) * 0.45],
@@ -165,7 +166,7 @@ export function manyHands(e) {
     if (time > 0 && time < BEATS.walk) {
       const p = ease(time / BEATS.walk); at = lerp(g.home, g.spot, p); face = facing(g.home, g.spot); hop = 1;
     } else if (time >= BEATS.walk && time < BEATS.work) {
-      at = g.spot; face = facing(g.spot, [g.spot[0] * 2, 0, g.spot[2] * 2]);
+      at = g.spot; face = facing(g.spot, g.bench);
       swing = Math.sin(time * (calm ? 3 : 7)) * (calm ? 0.25 : 0.8); hop = calm ? 0 : 0.5;
     } else if (time >= BEATS.work && time < BEATS.deliver) {
       const p = ease((time - BEATS.work) / (BEATS.deliver - BEATS.work));
