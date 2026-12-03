@@ -42,7 +42,7 @@ export async function playBoxFort(browser, base, shots) {
         const delta = Math.atan2(Math.sin(yaw - s.yaw), Math.cos(yaw - s.yaw));
         if (Math.abs(delta) < 0.016 && Math.abs(pitch - s.pitch) < 0.016) return;
         const scale = touch ? 0.008 : 0.006;
-        const cap = value => Math.round(Math.max(-110, Math.min(110, value)));
+        const cap = value => Math.round(Math.max(-160, Math.min(160, value)));
         await drag(cap(delta / scale), cap((s.pitch - pitch) / scale));
       }
       assert.fail('Could not aim using ' + mode);

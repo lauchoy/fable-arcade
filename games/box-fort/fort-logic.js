@@ -4,14 +4,14 @@ export const EYE_HEIGHT = 1.25;
 export const ROOMS = [
   { name: 'Gate Hall', tag: 'Read the wind-up', spawn: 3, line: 1, exit: [0, -6.7],
     briefing: 'The lookout flashes before it throws. Step aside when it lines up a shot.',
-    bots: [{ id: 0, x: 0, y: 0, z: -4.3, hp: 1, delay: 1.4 }] },
+    bots: [{ id: 0, x: 0, y: 0, z: -4.3, hp: 1, delay: 1.4, windupTime: 1, recovery: 1.5 }] },
   { name: 'Tunnel', tag: 'Go around the crate', spawn: -8.4, line: -10, exit: [0, -17.7],
     briefing: 'The tall crate blocks paper balls and rubber bands. Circle to either side for a clean shot.',
-    bots: [{ id: 2, x: 0, y: 0, z: -15, hp: 2, delay: 0.65 }] },
+    bots: [{ id: 2, x: 0, y: 0, z: -15, hp: 2, delay: 0.8, windupTime: 1.15, recovery: 2.1 }] },
   { name: 'Tower Room', tag: 'Split the crossfire', spawn: -19.4, line: -20.75, exit: [0, -30.1],
     briefing: 'Use the crate to face one bot at a time. The lookout on the stack needs a higher shot.',
-    bots: [{ id: 4, x: -2.8, y: 1.38, z: -26.5, hp: 2, delay: 1.75 },
-      { id: 5, x: 2.8, y: 0, z: -25.3, hp: 2, delay: 0.65 }] },
+    bots: [{ id: 4, x: -2.8, y: 1.38, z: -26.5, hp: 2, delay: 2.3, windupTime: 1.45, recovery: 3.4 },
+      { id: 5, x: 2.8, y: 0, z: -25.3, hp: 2, delay: 0.85, windupTime: 1.2, recovery: 2.7 }] },
 ];
 
 export const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
@@ -105,7 +105,9 @@ function fire(s, walls, events) {
   if (target) {
     s.hits++;
     target.hp--;
-    if (!target.hp) { target.windup = 0; target.locked = null; }
+    target.windup = 0;
+    target.locked = null;
+    target.wait = Math.max(target.wait, 0.8);
     notify(s, events, target.hp ? 'Hit!' : 'Box bot folded!', 'hit');
     if (s.enemies.every(bot => !bot.hp)) {
       s.phase = 'clear'; s.bolts = []; s.reload = 0;
@@ -123,13 +125,13 @@ function attack(s, dt, walls, events) {
       bot.windup -= dt;
       if (bot.windup <= 0) {
         s.bolts.push({ p: source, velocity: direction(source, bot.locked), age: 0 });
-        bot.locked = null; bot.wait = 1.35;
+        bot.locked = null; bot.wait = bot.recovery;
         events.push('throw');
       }
     } else {
       bot.wait -= dt;
       if (bot.wait <= 0 && firstWall(source, player, walls) === 1) {
-        bot.windup = 0.94; bot.locked = player;
+        bot.windup = bot.windupTime; bot.locked = player;
         events.push('windup');
       }
     }
