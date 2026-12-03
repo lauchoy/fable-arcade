@@ -8,6 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
 import { playBreakwater } from '../games/breakwater/playtest.mjs';
+import { playBoxFort } from './box-fort.mjs';
 import { checkPinballVariants, playPinball } from '../games/under-the-glass/playthrough.mjs';
 import { checkCombRecords, playComb } from './comb-playthrough.mjs';
 import { WALLS, suggest } from '../games/tile-river/board.js';
@@ -30,6 +31,7 @@ const mobileOnly = process.argv.includes('--mobile-only');
 const ids = hostOnly ? null : (many ? many.slice(8).split(',').filter(Boolean) : (only ? [only.slice(7)] : null));
 const SELECTED = hostOnly ? [] : (ids ? GAMES.filter(g => ids.includes(g.id)) : GAMES);
 const RECORD_SEED = process.env.E2E_SEED_RECORD === '1';
+const RECORD_CRYSTAL = process.env.E2E_CRYSTAL_RECORD === '1';
 const RECORD_PINBALL = process.env.E2E_PINBALL_RECORD === '1';
 const pinballCapture = (page, mode) => async name => {
   if (RECORD_PINBALL) await page.screenshot({ path: path.join(SHOTS, `pinball-${mode}-${name}.png`), scale: 'css' });
@@ -53,8 +55,9 @@ async function waitForHealth() {
   }
   throw new Error('server did not start:\n' + serverLog);
 }
-async function playWorldInput(page) {
+async function playWorldInput(page, id) {
   const options = { timeout: 10000 };
+  if (id === 'box-fort') await page.getByRole('button', { name: 'Start patrol', exact: true }).click();
   await page.keyboard.down('KeyW');
   try {
     await page.waitForFunction(() => window.__game.state.player[2] < 2.5, null, options);
@@ -186,6 +189,92 @@ async function checkSeedProfileRestore(page) {
   assert.equal(await page.locator('#end').isVisible(), true, 'restoring the original profile keeps its own ending');
 }
 
+async function useCrystalCameraShortcut(page, key, name) {
+  const light = page.locator('#controls input:focus');
+  assert.equal(await light.count(), 1, 'the light slider should have focus');
+  const previousEye = await page.evaluate(() => window.__game.camera.eye);
+  await page.keyboard.press(key);
+  const view = page.getByRole('group', { name: 'Camera views' }).getByRole('button', { name, exact: true });
+  assert.equal(await view.getAttribute('aria-pressed'), 'true', `Digit${key} selects ${name} with the slider focused`);
+  await page.waitForFunction(eye => window.__game.camera.eye.some((v, i) => v !== eye[i]), previousEye);
+  assert.equal(await light.count(), 1, 'changing view leaves focus on the light slider');
+}
+
+async function finishCrystalStudy(page, touch) {
+  const light = page.getByRole('slider', { name: 'Light angle' });
+  const ice = page.getByRole('button', { name: /^Turn ice/ });
+  const activate = button => touch ? button.tap() : button.press('Space');
+  const shot = name => page.screenshot({ path: path.join(SHOTS, `crystal-${touch ? 'touch' : 'desktop'}-${name}.png`) });
+  const state = () => page.evaluate(() => ({
+    angle: window.__game.state.angle, facet: window.__game.state.facet,
+    stage: window.__game.state.stage, score: window.__game.score,
+  }));
+  async function aim(angle) {
+    await light.scrollIntoViewIfNeeded();
+    const box = await light.boundingBox();
+    const x = box.x + 8 + (box.width - 16) * (angle + 3.14) / 6.28;
+    if (touch) await page.touchscreen.tap(x, box.y + box.height / 2);
+    else await page.mouse.click(x, box.y + box.height / 2);
+    assert.ok(Math.abs((await state()).angle - angle) <= 0.1, 'slider responds to a pointer on the track');
+  }
+  const waitStage = stage => page.waitForFunction(expected => window.__game.state.stage === expected, stage);
+  if (touch) {
+    const slider = await light.boundingBox(), cameras = await page.locator('#views').boundingBox();
+    assert.ok(slider.y >= 0 && cameras.y + cameras.height <= 844, 'aim and camera controls fit at 390 by 844');
+  }
+
+  await aim(0.4);
+  await waitStage(1);
+  await aim(-1.5);
+  await page.getByRole('status').filter({ hasText: /Turn ice to face 3 of 6. Light matches./ }).waitFor();
+  const beforeHold = await page.evaluate(() => window.__game.t);
+  await page.waitForFunction(t => window.__game.t >= t + 0.9, beforeHold);
+  assert.equal((await state()).stage, 1, 'matching only the light cannot clear the Fan');
+  await shot('fan');
+  await activate(ice);
+  assert.equal((await state()).facet, 1, 'one activation turns exactly one face');
+  await activate(ice);
+  await waitStage(2);
+  await aim(2.4);
+  await shot('crown');
+  for (let i = 0; i < 3; i++) await activate(ice);
+
+  const inspect = page.getByRole('button', { name: 'Inspect freely' });
+  await inspect.waitFor();
+  await page.locator('#end-score').waitFor();
+  assert.match(await page.locator('#end-score').textContent(), /^[123]\/3 stars\. 750 points\./);
+  assert.equal(await page.locator('#inspect:focus').count(), 1, 'completion focuses Inspect freely');
+  if (!touch) {
+    const start = await page.evaluate(() => window.__game.t);
+    await page.waitForFunction(t => window.__game.t >= t + 1.5, start);
+  }
+  const composition = await page.evaluate(() => window.__game.camera.eye);
+  await shot('reveal');
+  await activate(inspect);
+  assert.equal(await page.locator('input:focus').count(), 1, 'inspection focuses the light slider');
+  if (!touch) await useCrystalCameraShortcut(page, '3', 'Rim');
+  await activate(page.getByRole('button', { name: 'Fan', exact: true }));
+  const fan = await state();
+  assert.equal(fan.facet, 2);
+  assert.ok(Math.abs(fan.angle + 1.5) <= 0.1);
+  await activate(page.getByRole('button', { name: 'Above', exact: true }));
+  await aim(-0.6);
+  assert.equal((await state()).score, 750, 'free inspection scores no points');
+  await shot('inspect');
+  await activate(page.getByRole('button', { name: 'Replay reveal' }));
+  await inspect.waitFor();
+  await page.waitForFunction(eye => window.__game.camera.eye.every((v, i) => v === eye[i]), composition);
+  assert.equal((await state()).score, 750, 'replaying the reveal scores no points');
+  await activate(inspect);
+
+  await page.reload();
+  await page.locator('#loading').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('input:focus').count(), 1, 'restart focuses the slider');
+  await activate(page.getByRole('button', { name: 'Open saved settings' }));
+  await activate(page.getByRole('button', { name: 'Fan', exact: true }));
+  assert.deepEqual(await state(), { ...fan, stage: 0, score: 0 }, 'reload restores the setting without replaying progress');
+}
+
 async function playGame(browser, g) {
   const errors = [], warnings = [];
   const result = { id: g.id, rank: g.rank, errors, warnings, frames: 0, fps: 0, completed: false, ms: 0, drew: false, inputOk: false };
@@ -251,10 +340,11 @@ async function playGame(browser, g) {
   // (Input in the bot page would disable some games' attract mode.)
   const viewport = { width: 1280, height: 800 };
   const seed = g.id === 'the-seed';
+  const crystal = g.id === 'crystal-tumbler';
   const pinball = g.id === 'under-the-glass';
   const comb = g.id === 'comb';
   const ctx2 = await browser.newContext({
-    viewport, recordVideo: (seed && RECORD_SEED || pinball && RECORD_PINBALL || comb && RECORD_COMB) ? { dir: SHOTS, size: viewport } : undefined,
+    viewport, recordVideo: (seed && RECORD_SEED) || (crystal && RECORD_CRYSTAL) || (comb && RECORD_COMB) || (pinball && RECORD_PINBALL) ? { dir: SHOTS, size: viewport } : undefined,
   });
   const p2 = await ctx2.newPage();
   const inputErrors = [];
@@ -263,6 +353,12 @@ async function playGame(browser, g) {
   try {
     await p2.goto(`${BASE}/games/${g.id}/index.html?seed=7`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await p2.waitForFunction(() => window.__arcadeEnv?.frame > 0);
+    if (crystal) {
+      await p2.screenshot({ path: path.join(SHOTS, 'crystal-desktop-start.png') });
+      for (const [key, name] of [['2', 'Above'], ['3', 'Rim'], ['4', 'Detail'], ['1', 'Table']]) {
+        await useCrystalCameraShortcut(p2, key, name);
+      }
+    }
     const firstButton = () => p2.locator('#controls button').first().click();
     if (g.id === 'delphi') {
       const p = await p2.evaluate(() => window.__game.project(window.__game.point('mark-0')));
@@ -287,7 +383,7 @@ async function playGame(browser, g) {
       await firstButton(); await p2.locator('[data-pixel="68"]').click();
     } else if (pinball) {
       await playPinball(p2, { capture: pinballCapture(p2, 'desktop') });
-    } else if (WORLD_GAMES.includes(g.id)) await playWorldInput(p2);
+    } else if (WORLD_GAMES.includes(g.id)) await playWorldInput(p2, g.id);
     if (!WORLD_GAMES.includes(g.id)) await p2.waitForFunction(id => {
       const e = window.__game, s = e.state;
       return id === 'delphi' ? s.scanned.length > 0
@@ -301,10 +397,37 @@ async function playGame(browser, g) {
         : id === 'cork-gallery' ? e.done
         : id === 'shareware-1996' && s.drawn;
     }, g.id, { timeout: 10000 });
+    if (crystal) {
+      const light = p2.getByRole('slider', { name: 'Light angle' });
+      const readAngle = () => light.evaluate(input => ({
+        model: window.__game.state.angle, slider: input.valueAsNumber,
+        min: Number(input.min), max: Number(input.max),
+      }));
+      await light.press('Home');
+      const fromHome = await readAngle();
+      assert.ok(Math.abs(fromHome.model - fromHome.min) < 0.011, 'Home takes the model to the lower end');
+      await light.blur();
+      await p2.keyboard.down('ArrowLeft');
+      await p2.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await p2.keyboard.up('ArrowLeft');
+      await p2.screenshot({ path: path.join(SHOTS, 'crystal-angle-cap.png') });
+      const atMin = await readAngle();
+      assert.equal(atMin.model, atMin.slider, `ArrowLeft at the limit: model ${atMin.model} must match the thumb ${atMin.slider}`);
+      assert.equal(atMin.slider, atMin.min);
+      await light.fill('0.8');
+      await p2.mouse.move(400, 200);
+      await p2.mouse.down({ button: 'right' });
+      await p2.mouse.move(750, 200, { steps: 4 });
+      await p2.mouse.up({ button: 'right' });
+      const atMax = await readAngle();
+      assert.equal(atMax.model, atMax.slider, 'right-drag at the limit: model must match the thumb');
+      assert.equal(atMax.slider, atMax.max);
+    }
     await p2.screenshot({ path: path.join(SHOTS, `${String(g.rank).padStart(2, '0')}-${g.id}-input.png`) });
     const after = await p2.evaluate(() => ({ frame: window.__arcadeEnv ? window.__arcadeEnv.frame : 0, started: window.__arcadeEnv ? window.__arcadeEnv.started : false }));
     result.inputOk = after.frame > 0 && after.started;
     if (!result.inputOk) errors.push('input page did not start or draw');
+    if (crystal) await finishCrystalStudy(p2, false);
     if (comb) await checkCombRecords(p2, false);
     if (seed) {
       await p2.locator('#restart').click();
@@ -330,6 +453,10 @@ async function playGame(browser, g) {
   }
   if (seed && RECORD_SEED) {
     await p2.video().saveAs(path.join(SHOTS, 'seed-desktop.webm'));
+    await p2.video().delete();
+  }
+  if (crystal && RECORD_CRYSTAL) {
+    await p2.video().saveAs(path.join(SHOTS, 'crystal-desktop.webm'));
     await p2.video().delete();
   }
   if (comb && RECORD_COMB) {
@@ -366,9 +493,10 @@ async function frozenFrameTest(browser, g) {
   return { id: g.id, frozen: ok };
 }
 
-async function checkWorldTouchLook(page, touch, errors) {
+async function checkWorldTouchLook(page, touch, id, errors) {
+  if (id === 'box-fort') await page.getByRole('button', { name: 'Start patrol', exact: true }).tap();
   const state = () => page.evaluate(() => {
-    const { camera, state: { fired, charge } } = window.__game;
+    const { camera, state: { fired, charge = 0 } } = window.__game;
     return { aim: camera.target.map((v, i) => v - camera.eye[i]), fired, charge };
   });
   const waitFrames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -385,7 +513,7 @@ async function checkWorldTouchLook(page, touch, errors) {
   }
   if (aimed.fired !== before.fired || aimed.charge !== 0) errors.push('canvas drag fired or charged a shot');
 
-  const fire = page.getByRole('button', { name: 'Fire', exact: true });
+  const fire = page.getByRole('button', { name: id === 'box-fort' ? 'Fire rubber band' : 'Fire', exact: true });
   const box = await fire.boundingBox();
   const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(center.x, center.y);
@@ -554,11 +682,13 @@ async function fastLensPlaythroughTest(browser) {
 async function responsiveTest(browser, g) {
   const viewport = { width: 390, height: 844 };
   const seed = g.id === 'the-seed';
+  const crystal = g.id === 'crystal-tumbler';
   const pinball = g.id === 'under-the-glass';
   const comb = g.id === 'comb';
   const ctx = await browser.newContext({
     viewport, deviceScaleFactor: 2, hasTouch: true, isMobile: true,
-    recordVideo: (seed && RECORD_SEED || pinball && RECORD_PINBALL || comb && RECORD_COMB) ? { dir: SHOTS, size: viewport } : undefined,
+    reducedMotion: crystal ? 'reduce' : undefined,
+    recordVideo: (seed && RECORD_SEED) || (crystal && RECORD_CRYSTAL) || (comb && RECORD_COMB) || (pinball && RECORD_PINBALL) ? { dir: SHOTS, size: viewport } : undefined,
   });
   const page = await ctx.newPage();
   const errors = [];
@@ -593,12 +723,13 @@ async function responsiveTest(browser, g) {
         } finally {
           await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         }
-        if (!pinball) await checkWorldTouchLook(page, session, errors);
+        if (!pinball) await checkWorldTouchLook(page, session, g.id, errors);
       } finally {
         await session.detach();
       }
     }
     await page.screenshot({ path: path.join(SHOTS, `${g.id}-mobile.png`) });
+    if (crystal) await finishCrystalStudy(page, true);
     if (g.id === 'cork-gallery') await playCorkGallery(page, true);
     if (pinball) await playPinball(page, { touch: true, capture: pinballCapture(page, 'touch') });
     if (comb) await checkCombRecords(page, true);
@@ -614,6 +745,10 @@ async function responsiveTest(browser, g) {
   }
   if (seed && RECORD_SEED) {
     await page.video().saveAs(path.join(SHOTS, 'seed-touch.webm'));
+    await page.video().delete();
+  }
+  if (crystal && RECORD_CRYSTAL) {
+    await page.video().saveAs(path.join(SHOTS, 'crystal-touch.webm'));
     await page.video().delete();
   }
   if (comb && RECORD_COMB) {
@@ -899,6 +1034,7 @@ try {
   for (const g of SELECTED) mobile.push(await responsiveTest(browser, g));
   console.log('390px checks: ' + mobile.map(m => `${m.id}:${m.errors.length ? 'FAIL' : 'ok'}`).join('  '));
   for (const m of mobile) if (m.errors.length) console.log('   ' + m.id + ': ' + m.errors.join('; '));
+  if (!mobileOnly && SELECTED.some(g => g.id === 'box-fort')) await playBoxFort(browser, BASE, SHOTS);
   if (!mobileOnly && SELECTED.some(game => game.id === 'breakwater')) {
     const run = await playBreakwater(browser, BASE, SHOTS, process.env.E2E_BREAKWATER_RECORD === '1');
     console.log('Breakwater operation (desktop + 390px): ' + (run.completed ? 'PASS' : run.errors.join('\n')));

@@ -88,8 +88,8 @@
       logline: 'A cut-crystal glass holds amber liquid and one clear ice sphere. Move the light. Caustics move across the stone.',
       prompt: 'Four views. Sharp facets. Spectra at the cut edges. Condensation on the glass.',
       tech: '67.js WebGL2, refractive glass, four views',
-      controls: 'Use the light slider or arrow keys. Press Space to turn the ice. Press 1 to 4 for views.',
-      goal: 'Match the three light marks.',
+      controls: 'Use the slider or arrow keys to aim. Turn the ice with Space. Press 1 to 4 for views.',
+      goal: 'Match the light and ice to save three settings.',
       palette: { bg: '#11100e', ink: '#efe7d6', accent: '#c98a35', accent2: '#8ba9bb' }
     },
     {

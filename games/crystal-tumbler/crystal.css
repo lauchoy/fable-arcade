@@ -1,0 +1,88 @@
+body[data-game="crystal-tumbler"] {
+  --panel: #11191d;
+  --glass: #bfe9eb;
+  --gold: #f0bd7f;
+  background: var(--panel);
+}
+
+.hud { max-width: 360px; }
+.hud h1 { font-size: clamp(26px, 4vw, 48px); line-height: 1; margin: 10px 0; }
+.shortcuts { font: 11px/1.5 ui-monospace, monospace; margin: 5px 0 0; color: var(--glass); }
+@media (pointer: coarse) { .shortcuts { display: none; } }
+.dock, #end {
+  width: min(346px, calc(100vw - 40px));
+  max-width: none;
+  left: 24px;
+  bottom: 22px;
+  right: auto;
+  top: auto;
+  border: 1px solid #526467;
+  border-top: 2px solid var(--glass);
+  background: var(--panel);
+  box-shadow: 0 14px 50px #0007;
+}
+.dock { max-height: calc(100% - 150px); padding: 14px; }
+.dock button, .tools button { min-height: 44px; }
+.dock button { padding: 6px 8px; font: 12px ui-monospace, monospace; }
+.dock button[aria-pressed="true"] { border-color: var(--glass); box-shadow: inset 0 -2px var(--glass); }
+#settings { display: flex; gap: 5px; margin: 0 0 10px; padding: 0; list-style: none; }
+#settings li {
+  flex: 1;
+  border-bottom: 2px solid #94a5a64a;
+  padding: 0 0 5px;
+  color: #b6c4c6;
+  font: 11px ui-monospace, monospace;
+}
+#settings li[aria-current] { border-color: var(--gold); color: var(--gold); font-weight: 700; }
+#settings li[data-complete] { border-color: var(--glass); color: var(--glass); }
+#settings li[data-complete]::after { content: ' ✓'; }
+.dock h2 { color: var(--paper); margin: 0 0 3px; font-weight: 400; font-size: 23px; }
+#status { min-height: 2.8em; margin: 0; color: var(--glass); }
+#dial svg { width: 100%; height: 54px; display: block; }
+.dial-track, #target-arc { fill: none; stroke: #526467; stroke-width: 2; }
+#target-arc { stroke: var(--gold); stroke-width: 7; }
+#light-marker { fill: var(--glass); stroke: var(--panel); stroke-width: 1.5; }
+.dial-labels { display: flex; justify-content: space-between; font: 11px ui-monospace, monospace; }
+#target { color: var(--gold); }
+#controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; margin-top: 4px; }
+#controls .range { margin: 0; gap: 0; }
+#controls .range input { min-height: 36px; margin: 0; }
+#hold { height: 4px; background: #526467; margin: 7px 0 8px; }
+#hold div { height: 100%; background: var(--glass); transform: scaleX(0); transform-origin: left; }
+#views, #collection { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
+#views button { flex: 1; }
+#collection { flex-wrap: wrap; }
+#collection button { flex: 1 0 auto; }
+
+#end { display: block; backdrop-filter: none; }
+.end-card { padding: 18px; text-align: left; border: 0; background: transparent; }
+.end-card h2 { font-size: 32px; margin: 5px 0; }
+.end-card p { margin: 4px 0 13px; color: var(--glass); }
+.end-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.end-card button { min-height: 44px; margin: 0; padding: 6px 9px; font-size: 13px; }
+#inspect { color: var(--panel); background: var(--glass); }
+body[data-revealing] :is(.dock, .tools) { visibility: hidden; }
+
+@media (min-width: 601px) and (max-width: 740px) {
+  .hud { max-width: 42vw; }
+  .tools { top: 22px; bottom: auto; }
+  .shortcuts { display: none; }
+}
+
+@media (max-width: 600px) {
+  body[data-game="crystal-tumbler"] {
+    display: grid;
+    grid-template: auto minmax(260px, 1fr) auto auto / minmax(0, 1fr);
+    height: 100dvh;
+    overflow: auto;
+  }
+  .hud, .dock, .tools, #end { position: relative; inset: auto; }
+  .hud { grid-row: 1; margin: 12px 16px 8px; max-width: none; }
+  .hud h1 { margin: 4px 0; }
+  #hint { max-width: none; }
+  canvas#stage { grid-row: 2; min-height: 0; min-width: 0; }
+  .dock, #end { grid-area: 3 / 1; width: auto; margin: 0 12px; }
+  .dock { max-height: none; padding: 10px 12px; overflow: visible; }
+  .tools { grid-row: 4; margin: 6px 12px max(8px, env(safe-area-inset-bottom)); justify-content: flex-end; }
+  #end { align-self: end; }
+}
