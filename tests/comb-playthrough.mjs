@@ -4,16 +4,16 @@ import path from 'node:path';
 export async function playComb(page, touch, shots) {
   const platform = touch ? 'touch' : 'desktop';
   const button = name => page.getByRole('button', { name, exact: true });
-  const click = async name => {
+  const click = async (name, options) => {
     const control = button(name);
-    if (touch) await control.tap();
+    if (touch) await control.tap(options);
     else await control.press('Enter');
   };
   const text = id => page.locator('#' + id).textContent();
   const wait = (selector, prefix) => page.waitForFunction(
     ([selector, prefix]) => document.querySelector(selector).textContent.startsWith(prefix),
     [selector, prefix], { timeout: 20000, polling: 100 });
-  const nudge = direction => touch ? click(direction === 'left' ? '← Left' : 'Right →')
+  const nudge = (direction, options) => touch ? click(direction === 'left' ? '← Left' : 'Right →', options)
     : page.keyboard.press(direction === 'left' ? 'ArrowLeft' : 'ArrowRight');
   const shot = name => page.screenshot({ path: path.join(shots, 'comb-' + platform + '-' + name + '.png') });
   const checkpoints = () => page.evaluate(() => Arcade.state('comb').checkpoints);
@@ -60,7 +60,11 @@ export async function playComb(page, touch, shots) {
       if (status.startsWith('Jar sealed')) break;
       if (status.startsWith('Spilling')) {
         const direction = status.includes('Move left') ? 'left' : 'right';
-        await nudge(direction);
+        try {
+          await nudge(direction, { timeout: 2500 });
+        } catch (error) {
+          if (!(await text('status')).startsWith('Jar sealed')) throw error;
+        }
         await page.waitForTimeout(250);
       } else await page.waitForTimeout(100);
     }
@@ -119,7 +123,7 @@ async function checkHostReplay(page) {
   const play = page.locator('#card-comb [data-play]');
   const frame = page.frameLocator('#gameFrame');
   const recipe = name => frame.getByRole('heading', { name, exact: true });
-  assert((await play.textContent()).includes('Play again'));
+  await play.filter({ hasText: 'Play again' }).waitFor();
   await play.click();
   await recipe('Clover').waitFor();
   assert.equal(await frame.locator('#fill-value').textContent(), '0%');
@@ -127,12 +131,13 @@ async function checkHostReplay(page) {
   await checkRetryScore(frame);
 
   await page.evaluate(() => {
+    Arcade.setPlayerId(crypto.randomUUID());
     Arcade.resetProgress();
     Arcade.start('comb');
     Arcade.mark('comb', 'recipe-clover');
   });
   await page.goto(host);
-  assert((await play.textContent()).includes('Resume'));
+  await play.filter({ hasText: 'Resume' }).waitFor();
   await play.click();
   await recipe('Orange Blossom').waitFor();
   await page.locator('#gameRestart').click();
@@ -154,7 +159,7 @@ async function checkRetryScore(frame) {
   assert.equal(await score(), 300);
   await button('Retry jar').click();
   await button('Start pouring').click();
-  await frame.locator('#spill-value').filter({ hasText: /^(?:[1-9]\d+)%$/ }).waitFor();
+  await frame.locator('#spill-value').filter({ hasText: /^(?:[89]|[1-9]\d+)%$/ }).waitFor();
   await button('Pause pour').click();
   await nudge();
   await status('Centered');
