@@ -1,5 +1,5 @@
 import { boot } from '../shared/scene-runtime.js';
-import { computer } from '../shared/computer.js';
+import { computer } from './computer.js';
 
 boot('shareware-1996', computer).then(() => {
   document.querySelector('#loading').hidden = true;
