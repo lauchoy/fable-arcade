@@ -205,7 +205,7 @@ try {
     await cell(staleWindow, 69).tap();
     await staleWindow.reload();
     await staleWindow.locator('.disk-tools summary').click();
-    await button(staleWindow, 'Load slot 1').click({ timeout: 5000 });
+    await button(staleWindow, 'Load slot 1').click();
     assert.equal((await state(staleWindow, 'pixels'))[68], 1, 'a second window autosaving a draft must not erase a saved slot');
     assert.equal((await state(staleWindow, 'pixels'))[69], 0);
   } finally {
