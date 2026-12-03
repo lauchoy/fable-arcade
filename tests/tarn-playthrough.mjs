@@ -95,6 +95,32 @@ export async function tarnPlaythrough(browser, base, shots, touch) {
     }
     assert.equal(await corner.getAttribute('aria-pressed'), 'true');
     await press('Next mark');
+    if (!touch) {
+      const stage = page.locator('#stage');
+      const assertStageFits = async () => {
+        const frame = await page.evaluate(() => window.__game.frame);
+        await page.waitForFunction(frame => {
+          const { canvas, renderer, w, h, frame: now } = window.__game;
+          const gl = renderer.context;
+          const [, , width, height] = gl.getParameter(gl.VIEWPORT);
+          return now > frame && w === canvas.clientWidth && h === canvas.clientHeight
+            && width === gl.drawingBufferWidth && height === gl.drawingBufferHeight;
+        }, frame);
+        const edges = await stage.evaluate(canvas => {
+          const rect = canvas.getBoundingClientRect();
+          const label = canvas.parentElement.querySelector('.speaker-label').getBoundingClientRect();
+          const caption = canvas.parentElement.querySelector('figcaption').getBoundingClientRect();
+          return [rect.top - label.bottom, caption.top - rect.bottom, rect.width - caption.width];
+        });
+        assert.deepEqual(edges, [0, 0, 0], 'the canvas fills the frame between its header and caption');
+      };
+      for (let i = 0; i < 2; i++) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await assertStageFits();
+        await page.setViewportSize(viewport);
+        await assertStageFits();
+      }
+    }
     await press('Untimed assist');
     await press('Check match');
     assert.match(await status(), /Not on target yet/);
