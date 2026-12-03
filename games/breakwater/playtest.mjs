@@ -43,10 +43,15 @@ async function checkLandscape(browser, url, shots) {
   try {
     await page.goto(url + '?state=b');
     await ready(page);
+    await page.getByRole('button', { name: 'Fire', exact: true }).tap();
+    const warning = page.locator('#warning');
+    await warning.waitFor(WAIT);
+    const incoming = await warning.boundingBox();
     const objective = await page.locator('.objective').boundingBox();
     const crosshair = await page.locator('.crosshair').boundingBox();
-    assert.ok(objective.x > crosshair.x + crosshair.width, 'the landscape objective stays clear of the aiming reticle');
-    await page.screenshot({ path: path.join(shots, 'breakwater-568x320-landscape.png') });
+    assert.ok(incoming && incoming.x + incoming.width < crosshair.x && crosshair.x + crosshair.width < objective.x,
+      'the landscape warning, aiming reticle, and objective occupy separate columns');
+    await page.screenshot({ path: path.join(shots, 'breakwater-568x320-incoming.png') });
   } finally { await page.close(); }
 }
 
