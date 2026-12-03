@@ -115,11 +115,11 @@
     {
       id: 'under-the-glass', original: 1, rank: 11, tier: 'IV', minutes: 150, cost: 33.18,
       title: 'Under the glass', subtitle: 'A shooter inside a pinball table',
-      logline: 'You stand on a pinball playfield. Hold the plunger to charge it. Fire steel balls at drop targets. Hold each lit ring.',
-      prompt: 'Three areas. Drop targets, bumpers, spinners and flippers. A chrome ball is the hazard. You have three credits.',
+      logline: 'Drop plates, bank shots off the rails, and time the upper bumper. Hold each lit ring to clear the range.',
+      prompt: 'Three stations. Three credits each. This device saves your station. Restore codes carry records, not the active run.',
       tech: '67.js WebGL2, first-person movement, bouncing balls',
-      controls: 'Press W A S D to walk. Use the mouse or arrow keys to look. Hold the left button, then release to fire.',
-      goal: 'Drop all targets. Hold each of the three rings.',
+      controls: 'Aim with drag or arrow keys. Walk with WASD or Move forward. Hold Space or Charge, then release.',
+      goal: 'Clear all three rings. Finish without a drain for three stars.',
       palette: { bg: '#171016', ink: '#f3e3c4', accent: '#e0692f', accent2: '#54b3c4' }
     },
     {

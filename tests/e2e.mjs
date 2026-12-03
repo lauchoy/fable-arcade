@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
+import { playPinball } from '../games/under-the-glass/playthrough.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.E2E_PORT || 8091);
@@ -22,6 +23,10 @@ const hostOnly = process.argv.includes('--host-only');
 const ids = hostOnly ? null : (many ? many.slice(8).split(',').filter(Boolean) : (only ? [only.slice(7)] : null));
 const SELECTED = hostOnly ? [] : (ids ? GAMES.filter(g => ids.includes(g.id)) : GAMES);
 const RECORD_SEED = process.env.E2E_SEED_RECORD === '1';
+const RECORD_PINBALL = process.env.E2E_PINBALL_RECORD === '1';
+const pinballCapture = (page, mode) => async name => {
+  if (RECORD_PINBALL) await page.screenshot({ path: path.join(SHOTS, `pinball-${mode}-${name}.png`), scale: 'css' });
+};
 fs.mkdirSync(SHOTS, { recursive: true });
 fs.rmSync(DATA, { recursive: true, force: true });
 
@@ -215,8 +220,9 @@ async function playGame(browser, g) {
   // (Input in the bot page would disable some games' attract mode.)
   const viewport = { width: 1280, height: 800 };
   const seed = g.id === 'the-seed';
+  const pinball = g.id === 'under-the-glass';
   const ctx2 = await browser.newContext({
-    viewport, recordVideo: seed && RECORD_SEED ? { dir: SHOTS, size: viewport } : undefined,
+    viewport, recordVideo: (seed && RECORD_SEED || pinball && RECORD_PINBALL) ? { dir: SHOTS, size: viewport } : undefined,
   });
   const p2 = await ctx2.newPage();
   const inputErrors = [];
@@ -240,6 +246,8 @@ async function playGame(browser, g) {
       await p2.mouse.click(p.x, p.y);
     } else if (g.id === 'shareware-1996') {
       await firstButton(); await p2.locator('[data-pixel="68"]').click();
+    } else if (pinball) {
+      await playPinball(p2, { capture: pinballCapture(p2, 'desktop') });
     } else {
       await p2.keyboard.down('KeyW'); await p2.waitForTimeout(700); await p2.keyboard.up('KeyW');
       await p2.keyboard.down('ArrowRight'); await p2.waitForTimeout(400); await p2.keyboard.up('ArrowRight');
@@ -257,6 +265,7 @@ async function playGame(browser, g) {
         : id === 'crystal-tumbler' ? Math.abs(s.angle - 0.8) < 0.01
         : id === 'cork-gallery' ? s.fired > 0
         : id === 'shareware-1996' ? s.drawn
+        : id === 'under-the-glass' ? e.done
         : s.player[2] < 2.5 && s.fired > 0 && s.yaw > 0;
     }, g.id, { timeout: 10000 });
     await p2.screenshot({ path: path.join(SHOTS, `${String(g.rank).padStart(2, '0')}-${g.id}-input.png`) });
@@ -271,6 +280,10 @@ async function playGame(browser, g) {
   } catch (e) { errors.push('input: ' + String(e.message || e).split('\n')[0].slice(0, 200)); }
   errors.push(...inputErrors);
   await ctx2.close();
+  if (pinball && RECORD_PINBALL) {
+    await p2.video().saveAs(path.join(SHOTS, 'pinball-desktop.webm'));
+    await p2.video().delete();
+  }
   if (seed && RECORD_SEED) {
     await p2.video().saveAs(path.join(SHOTS, 'seed-desktop.webm'));
     await p2.video().delete();
@@ -297,9 +310,10 @@ async function frozenFrameTest(browser, g) {
 async function responsiveTest(browser, g) {
   const viewport = { width: 390, height: 844 };
   const seed = g.id === 'the-seed';
+  const pinball = g.id === 'under-the-glass';
   const ctx = await browser.newContext({
     viewport, deviceScaleFactor: 2, hasTouch: true, isMobile: true,
-    recordVideo: seed && RECORD_SEED ? { dir: SHOTS, size: viewport } : undefined,
+    recordVideo: (seed && RECORD_SEED || pinball && RECORD_PINBALL) ? { dir: SHOTS, size: viewport } : undefined,
   });
   const page = await ctx.newPage();
   const errors = [];
@@ -333,12 +347,17 @@ async function responsiveTest(browser, g) {
       await session.detach();
     }
     await page.screenshot({ path: path.join(SHOTS, `${g.id}-mobile.png`) });
+    if (pinball) await playPinball(page, { touch: true, capture: pinballCapture(page, 'touch') });
     if (seed) {
       await finishSeedStory(page, true);
       await checkShortSeedViewport(page);
     }
   } catch (e) { errors.push(String(e.message)); }
   await ctx.close();
+  if (pinball && RECORD_PINBALL) {
+    await page.video().saveAs(path.join(SHOTS, 'pinball-touch.webm'));
+    await page.video().delete();
+  }
   if (seed && RECORD_SEED) {
     await page.video().saveAs(path.join(SHOTS, 'seed-touch.webm'));
     await page.video().delete();

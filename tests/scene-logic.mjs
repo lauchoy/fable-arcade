@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { testPinball } from '../games/under-the-glass/range.test.mjs';
 import { riverLevel, riverConnected, RIVER_PATHS } from '../games/shared/river.js';
 import { moveCircle, circleBlocked, segmentBox } from '../games/shared/worlds.js';
 import { optics } from '../games/shared/optics.js';
@@ -20,3 +21,4 @@ assert(optics(0.5, 0.78).inside, 'the known focus setting reaches the focal mark
 assert.equal(optics(0.5, 0.78).rays.length, 13);
 assert(optics(0.5, 0.95).live < optics(0.5, 0).live, 'the iris blocks outer rays');
 console.log('Scene logic passed: 24 river starts and solutions, collision sweeps, known focus and iris.');
+testPinball();
