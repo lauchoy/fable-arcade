@@ -80,7 +80,10 @@ export function manyHands(e) {
   function step() {
     if (!s.paused) setPaused(true);
     s.jobs.forEach(job => { if (job && job.time < BEATS.back) job.time = nextBeatTime(job.time); });
-    if (s.finale !== null && s.finale < FINALE_END) s.finale = Math.min(FINALE_END, (Math.floor((s.finale - GATHER) / NOTE_GAP) + 1) * NOTE_GAP + GATHER);
+    if (s.finale !== null && s.finale < FINALE_END) {
+      const note = s.finale < GATHER ? 0 : Math.floor((s.finale - GATHER) / NOTE_GAP) + 1;
+      s.finaleStep = Math.min(FINALE_END, GATHER + note * NOTE_GAP);
+    }
     s.stepping = true;
   }
 
@@ -125,7 +128,7 @@ export function manyHands(e) {
   const say = text => { if (statusEl.textContent !== text) statusEl.textContent = text; };
 
   const replays = document.querySelector('#replays');
-  e.button('Play the tune again', () => { s.finale = GATHER; s.paused = false; caption('The music box plays again.'); }, replays);
+  e.button('Play the tune again', () => { s.finale = GATHER - 0.01; setPaused(false); caption('The music box plays again.'); }, replays);
   CHAPTERS.forEach((name, c) => e.button('Replay ' + name.toLowerCase(), () => replay(c), replays));
   function replay(c) {
     s.replaying = true;
@@ -252,7 +255,8 @@ export function manyHands(e) {
     if (!e.frozen && s.completed === 8 && settled && s.finale === null) { s.finale = 0; caption('The helpers gather at the box.'); }
     if (s.finale !== null && !e.frozen) {
       const before = s.finale;
-      s.finale = Math.min(FINALE_END, s.finale + dt);
+      s.finale = Math.min(FINALE_END, s.finaleStep ?? s.finale + dt);
+      s.finaleStep = null;
       if (!s.replaying || s.finale < FINALE_END) {
         const g = ease(clamp(s.finale / GATHER, 0, 1));
         JOBS.forEach((job, k) => {
