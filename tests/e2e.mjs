@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
-import { playComb } from './comb-playthrough.mjs';
+import { checkCombRecords, playComb } from './comb-playthrough.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.E2E_PORT || 8091);
@@ -267,6 +267,7 @@ async function playGame(browser, g) {
     const after = await p2.evaluate(() => ({ frame: window.__arcadeEnv ? window.__arcadeEnv.frame : 0, started: window.__arcadeEnv ? window.__arcadeEnv.started : false }));
     result.inputOk = after.frame > 0 && after.started;
     if (!result.inputOk) errors.push('input page did not start or draw');
+    if (comb) await checkCombRecords(p2, false);
     if (seed) {
       await p2.locator('#restart').click();
       await p2.locator('#loading').waitFor({ state: 'hidden' });
@@ -392,6 +393,7 @@ async function responsiveTest(browser, g) {
       await session.detach();
     }
     await page.screenshot({ path: path.join(SHOTS, `${g.id}-mobile.png`) });
+    if (comb) await checkCombRecords(page, true);
     if (seed) {
       await finishSeedStory(page, true);
       await checkShortSeedViewport(page);

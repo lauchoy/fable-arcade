@@ -39,8 +39,8 @@ export async function playComb(page, touch, shots) {
   await click('Start pouring');
   await wait('#status', 'Spilling into the tray');
   await page.waitForFunction(() => parseInt(document.querySelector('#spill-value').textContent, 10) >= 8);
-  await shot('spill');
   await click('Pause pour');
+  await shot('spill');
   assert.equal(await text('fill-value'), '0%');
   await click('Retry jar');
   assert.equal(await text('spill-value'), '0%');
@@ -87,11 +87,14 @@ export async function playComb(page, touch, shots) {
   assert.equal(await text('recipe-number'), 'Jar exhibit');
   assert.equal(await text('recipe-title'), 'Orange Blossom');
   await shot('exhibit');
+}
+
+export async function checkCombRecords(page, touch) {
   await page.reload();
   await page.waitForFunction(() => window.__game?.frame > 0);
-  assert.equal(await text('recipe-title'), 'Buckwheat');
-  assert.equal(await text('fill-value'), '100%');
-  assert.equal(await text('spill-value'), '0%');
-  assert.equal((await checkpoints()).filter(key => key.startsWith('recipe-')).length, 3);
-  console.log('Comb ' + platform + ': three jars sealed, recap and exhibits checked, only records restored.');
+  assert.equal(await page.locator('#recipe-title').textContent(), 'Buckwheat');
+  assert.equal(await page.locator('#fill-value').textContent(), '100%');
+  assert.equal(await page.locator('#spill-value').textContent(), '0%');
+  assert.equal(await page.evaluate(() => Arcade.state('comb').checkpoints.filter(key => key.startsWith('recipe-')).length), 3);
+  console.log('Comb ' + (touch ? 'touch' : 'desktop') + ': three jars sealed, recap and exhibits checked, only records restored.');
 }

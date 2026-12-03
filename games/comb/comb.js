@@ -228,11 +228,14 @@ export function comb(e) {
   }
 
   e.wheel = delta => setView(s.view + Math.sign(delta) * 10);
-  const arrow = () => Number(e.pressed.has('ArrowRight')) - Number(e.pressed.has('ArrowLeft'));
+  window.addEventListener('keydown', event => {
+    if (event.target.matches?.('input, textarea, select')) return;
+    if (event.code === 'ArrowLeft') steer(-1);
+    if (event.code === 'ArrowRight') steer(1);
+  });
   e.update = dt => {
     const recipe = RECIPES[s.recipeIndex];
     if (!e.done && !e.frozen && exhibit === null && s.phase === 'work') {
-      steer(arrow());
       if (e.auto) {
         const offset = landing(s, recipe);
         if (Math.abs(offset) > STEP / 2) steer(-Math.sign(offset));
