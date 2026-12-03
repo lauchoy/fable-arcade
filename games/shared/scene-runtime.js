@@ -201,7 +201,7 @@ export async function boot(id, setup, options) {
     disposeAssets(assets);
     throw err;
   }
-  if (!env.frozen) Arcade.start(id);
+  if (!env.frozen && options?.recordStart !== false) Arcade.start(id);
   window.__arcadeEnv = env;
   window.__game = env;
   function frame(now) {
