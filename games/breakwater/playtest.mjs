@@ -160,6 +160,14 @@ export async function playBreakwater(browser, base, shots, record = false) {
     try {
       await page.goto(url);
       await ready(page);
+      const squadPositions = await page.evaluate(() => {
+        const e = window.__game;
+        const rearWall = e.base.get('back-wall');
+        return { rearFace: rearWall.translation[2] - rearWall.scale[2] / 2,
+          rows: Array.from({ length: 6 }, (_, i) => e.point('squad-' + i)[2]) };
+      });
+      assert.ok(squadPositions.rows.every(z => z < squadPositions.rearFace), 'all squad members spawn inside the rear wall');
+      assert.equal(new Set(squadPositions.rows).size, 2, 'the squad spawns in two separate rows');
       assert.equal(await page.locator('#launcher').getAttribute('aria-disabled'), 'true');
       await input.press('#launcher', 'Digit2', true);
       await wait(page, () => document.querySelector('#event').textContent.includes('unlocks at B'));

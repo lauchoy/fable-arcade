@@ -34,6 +34,9 @@ export function battle(e, presentation, start, lifecycle) {
   const obstacles = [...e.base.values()].filter(node => node.label === 'solid')
     .map(node => node.id === 'cover-2' ? boxAt(CRATE.translation, CRATE.scale) : boxAt(node.translation, node.scale));
   const walls = obstacles.map(box => ({ box, kind: 'cover' }));
+  const rearWall = e.base.get('back-wall');
+  const lastSquadRow = rearWall.translation[2] - rearWall.scale[2] / 2 - 0.5;
+  const squadRowSpacing = 1;
   const squadHome = Array.from({ length: 6 }, (_, i) => [-4.4 + (i % 3) * 0.8, 0, -25.7 - Math.floor(i / 3) * 0.65]);
   const squadYard = Array.from({ length: 6 }, (_, i) => [-1.8 + (i % 3) * 1.8, 0, -27.6 - Math.floor(i / 3) * 0.65]);
   Object.assign(s, { fired: 0, defeats: 0, charge: 0, vx: 0, vz: 0, enemies: Array.from({ length: 6 }, (_, id) =>
@@ -228,9 +231,10 @@ export function battle(e, presentation, start, lifecycle) {
         scale: [1, Math.max(0.001, 1 - enemy.fall), 1],
       });
     }
+    const firstSquadRow = Math.min(s.player[2] + 2, lastSquadRow - squadRowSpacing);
     for (let i = 0; i < squadHome.length; i++) {
       const progress = s.squad / SQUAD_SECONDS;
-      const formation = [s.player[0] - 3.2 + (i % 3) * 0.85, 0, s.player[2] + 2 + Math.floor(i / 3)];
+      const formation = [s.player[0] - 3.2 + (i % 3) * 0.85, 0, firstSquadRow + Math.floor(i / 3) * squadRowSpacing];
       e.set('squad-' + i, {
         translation: s.area === 2 ? pointAt(squadHome[i], squadYard[i], progress) : formation,
         rotation: quat([0, 1, 0], Math.PI),
