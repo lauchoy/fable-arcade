@@ -2,6 +2,7 @@ import { BAND_RADIUS, FINISHES, HOLD_SECONDS, POSITIONS, TARGETS, holdField, mat
 import { PARTS, wave } from './story.js';
 
 const STORAGE_KEY = 'fable-arcade.tarn.setup.v1';
+const THREE_STAR_SECONDS = 45;
 const $ = id => document.getElementById(id);
 const parts = ['intro', 'calibration', 'details', 'end'];
 const directions = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
@@ -252,7 +253,8 @@ export function tarn(e) {
     $('scene-caption').textContent = e.base ? 'FERROFLUID SPEAKER' : 'SPEAKER DIAGRAM / 3D UNAVAILABLE';
     $('result-kicker').textContent = e.done ? 'FIELD NOTES / COMPLETE' : 'FIELD NOTES / REVISIT';
     $('result-title').textContent = e.done ? 'Speaker tuned.' : 'Speaker notes.';
-    $('end-score').textContent = e.done ? 'Four marks locked. Three parts explored. Game cleared.' : 'Review the field and the parts that shape the sound.';
+    $('result-copy').textContent = e.done ? 'Four marks locked. Three parts explored. Game cleared.' : 'Review the field and the parts that shape the sound.';
+    $('end-score').hidden = !e.done;
     focus($('revisit'));
   }
   function revisit() {
@@ -367,7 +369,10 @@ export function fallback() {
     finish() {
       if (e.done || e.frozen) return;
       e.done = true;
-      Arcade.complete('tarn', { score: e.score, stars: 3, seconds: Math.round(e.elapsed) });
+      const seconds = Math.round(e.elapsed);
+      const stars = e.elapsed <= THREE_STAR_SECONDS ? 3 : e.elapsed <= THREE_STAR_SECONDS * 2 ? 2 : 1;
+      Arcade.complete('tarn', { score: e.score, stars, seconds });
+      $('end-score').textContent = stars + '/3 stars. ' + e.score + ' points. ' + seconds + ' seconds.';
     },
   };
   $('restart').onclick = $('again').onclick = () => location.reload();
@@ -375,11 +380,13 @@ export function fallback() {
   tarn(e);
   if (!e.frozen) Arcade.start('tarn');
   let last;
+  document.addEventListener('visibilitychange', () => { last = undefined; });
   function frame(now) {
-    const dt = last === undefined || document.hidden || e.frozen ? 0 : Math.min(0.1, (now - last) / 1000);
+    const rawDt = last === undefined || document.hidden || e.frozen ? 0 : (now - last) / 1000;
+    const dt = Math.min(0.1, rawDt);
     last = now;
     e.t += dt;
-    if (!e.done) e.elapsed += dt;
+    if (!e.done && (e.started || e.auto)) e.elapsed += rawDt;
     e.update(dt);
     requestAnimationFrame(frame);
   }

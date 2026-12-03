@@ -102,6 +102,7 @@ export async function tarnPlaythrough(browser, base, shots, touch) {
     assert.equal(await active(), 'revisit');
     const clear = await page.evaluate(() => Arcade.state('tarn'));
     assert.equal(clear.completed, true);
+    assert.match(await page.locator('#end-score').textContent(), new RegExp('^' + clear.stars + '/3 stars\\.'));
     assert.deepEqual(clear.checkpoints, ['field-0', 'field-1', 'field-2', 'field-3', 'part-coil', 'part-fluid', 'part-case']);
     await shot('07-recap');
     await press('Revisit speaker');
@@ -160,7 +161,9 @@ export async function tarnFallback(base) {
     await page.goto(base + '/games/tarn/index.html?auto=1');
     await page.locator('#schematic').waitFor();
     await page.locator('#revisit').waitFor({ timeout: 30000 });
-    assert.equal(await page.evaluate(() => Arcade.state('tarn').completed), true);
+    const clear = await page.evaluate(() => Arcade.state('tarn'));
+    assert.equal(clear.completed, true);
+    assert.match(await page.locator('#end-score').textContent(), new RegExp('^' + clear.stars + '/3 stars\\.'));
     result.completed = !result.errors.length;
   } catch (error) {
     result.errors.push(error.message.split('\n')[0]);
