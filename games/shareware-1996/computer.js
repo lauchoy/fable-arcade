@@ -36,6 +36,7 @@ function paper({ kind, pixels, text }) {
 export function computer(e) {
   installInks(e.scene);
   const desk = readDesk();
+  const visitSlots = new Set();
   const s = e.state;
   const pixels = e.auto || e.frozen ? blank() : desk.draft ?? blank();
   const drawn = pixels.some(Boolean);
@@ -202,8 +203,13 @@ export function computer(e) {
     guide.textContent = help;
     content.append(label, heading, guide);
     if (app === 'Sprite') {
-      readDesk().slots.forEach((slot, i) => { if (slot) desk.slots[i] = slot; });
-      const saveSlot = index => !e.auto && !e.frozen && writeSlot(index, desk.slots[index]);
+      readDesk().slots.forEach((slot, i) => { if (slot && !visitSlots.has(i)) desk.slots[i] = slot; });
+      const saveSlot = index => {
+        const saved = !e.auto && !e.frozen && writeSlot(index, desk.slots[index]);
+        if (saved) visitSlots.delete(index);
+        else visitSlots.add(index);
+        return saved;
+      };
       editor({ content, s, button, message, changed, saveSlot, slots: desk.slots, next: () => {
         if (s.drawn) show('Game', true);
         else message('Paint at least one cell with an ink first.');

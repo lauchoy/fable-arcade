@@ -200,6 +200,28 @@ try {
   await click('Clear art');
   await click('Load slot 1');
   assert.equal((await state(page, 'pixels'))[68], 1);
+  const storageWrite = await page.evaluateHandle(() => Storage.prototype.setItem);
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === 'shareware-1996:slot-v1:0') throw new DOMException('Test quota failure', 'QuotaExceededError');
+      return original.call(this, key, value);
+    };
+  });
+  try {
+    await cell(page, 69).tap();
+    await click('Save slot 1');
+    assert.match(await page.locator('.message').textContent(), /visit only/);
+    await open('Tracker');
+    await open('Sprite');
+    await page.locator('.disk-tools summary').click();
+    await click('Clear art');
+    await click('Load slot 1');
+    assert.equal((await state(page, 'pixels'))[69], 1, 'reopening Sprite must preserve a visit-only slot snapshot');
+  } finally {
+    await page.evaluate(original => { Storage.prototype.setItem = original; }, storageWrite);
+    await storageWrite.dispose();
+  }
   const input = page.getByLabel('Import sprite file');
   await input.setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{"pixels":[]}') });
   await page.waitForFunction(() => document.querySelector('.message').textContent.includes('Your draft did not change.'));
