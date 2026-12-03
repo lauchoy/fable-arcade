@@ -128,10 +128,11 @@ async function checkHostReplay(page) {
 
   await page.evaluate(() => {
     Arcade.resetProgress();
+    Arcade.start('comb');
     Arcade.mark('comb', 'recipe-clover');
   });
   await page.goto(host);
-  assert((await play.textContent()).includes('Play'));
+  assert((await play.textContent()).includes('Resume'));
   await play.click();
   await recipe('Orange Blossom').waitFor();
   await page.locator('#gameRestart').click();
@@ -154,7 +155,10 @@ async function checkRetryScore(frame) {
   await button('Retry jar').click();
   await button('Start pouring').click();
   await frame.locator('#spill-value').filter({ hasText: /^(?:[1-9]\d+)%$/ }).waitFor();
+  await button('Pause pour').click();
   await nudge();
+  await status('Centered');
+  await button('Resume pour').click();
   await status('Try again for a clean pour');
   assert.equal(await score(), 250);
 }
