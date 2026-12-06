@@ -1,4 +1,6 @@
-import { loadGltf } from '../../assets/67js/gltf.js';
+import { createAgentScene, loadAgentSceneModules } from '../../assets/67js/agent-scene.js';
+import { parseGltf } from '../../assets/67js/gltf.js';
+import '../../assets/67js/replace-textured-parts.js';
 import { channels, INLET, normalizeSeed, OUTLET, SIZE, startBoard, traceRiver } from './board.js';
 
 const EVENT = 'tileriver:board';
@@ -7,15 +9,16 @@ const MODELS = [
   'two-face-flat', 'two-face-turn', 'wet-line', 'wet-curve', 'bridge-water', 'vortex-kit', 'lock-open',
   'lock-approach',
 ];
-const CATALOG = new Map(MODELS.map((name, i) => [name, (i + 1).toString(16).padStart(12, '0').padEnd(64, '0')]));
+const CORE = ['frame', 'straight', 'bend', 'wet-line', 'wet-curve'];
+const assetUrl = name => new URL('./assets/' + name, import.meta.url);
 const PITCH = 1.16;
 const AXES = [[1, 0], [0, -1], [-1, 0], [0, 1]];
 const UNIT = [1, 1, 1];
 const HIDDEN = [.0001, .0001, .0001];
+const LINK_SCALE = [.05, .318, .022];
 const turn = rotation => [0, 0, -Math.sin(rotation * Math.PI / 4), Math.cos(rotation * Math.PI / 4)];
 const position = index => [(index % SIZE - 2) * PITCH, (2 - Math.floor(index / SIZE)) * PITCH, 0];
 const slot = (index, lane) => index * 2 + lane;
-const assetRef = model => ({ id: CATALOG.get(model) });
 const TILE_CAPACITY = {
   straight: SIZE ** 2, bend: SIZE ** 2, bridge: 1, lock: 1, 'lock-open': 1,
   'two-face-flat': 1, 'two-face-turn': 1, 'vortex-kit': 1,
@@ -27,15 +30,16 @@ const tileModel = ({ type, face }, high) => {
   return type === 'lock' && high ? 'lock-open' : type;
 };
 
-function paint(board) {
+function paint(board, available) {
   const { tiles } = board;
   const trace = traceRiver(board);
   const wet = board.wet ?? trace.wet;
   const blockedLock = trace.stop?.reason === 'lock' ? trace.stop : null;
   const lanes = new Map(wet.map(entry => [slot(entry.index, entry.lane), entry]));
   const placements = new Map();
+  const fallbackTiles = new Set();
   const place = (id, model, translation, rotation, scale = UNIT) => {
-    placements.set(id, { id, parent: null, asset: assetRef(model), translation, rotation: turn(rotation), scale });
+    placements.set(id, { id, parent: null, model, translation, rotation: turn(rotation), scale });
   };
   const counts = {};
   const pool = (model, origin, rotation) => {
@@ -46,7 +50,9 @@ function paint(board) {
   tiles.forEach((tile, index) => {
     const origin = position(index);
     const lockApproach = blockedLock?.index === index ? (blockedLock.incoming + 2) % 4 : null;
-    pool(tileModel(tile, board.high), origin, lockApproach ?? tile.rotation);
+    const body = tileModel(tile, board.high);
+    if (!available(body) || (lockApproach !== null && !available('lock-approach'))) fallbackTiles.add(index);
+    pool(body, origin, lockApproach ?? tile.rotation);
     if (lockApproach !== null) pool('lock-approach', origin, lockApproach);
     for (let lane = 0; lane < 2; lane++) {
       const key = slot(index, lane), flow = lanes.get(key);
@@ -54,6 +60,7 @@ function paint(board) {
       const bend = ports && (ports[0] + 2) % 4 !== ports[1];
       const upper = tile.type === 'bridge' && lane === 1;
       const model = upper ? 'bridge-water' : bend ? 'wet-curve' : 'wet-line';
+      if (flow && tile.type !== 'whirlpool' && !available(model)) fallbackTiles.add(index);
       if (flow && tile.type !== 'whirlpool') pool(model, origin, tile.rotation);
       const direction = flow?.outgoing ?? 0;
       const [dx, dy] = AXES[direction];
@@ -79,7 +86,7 @@ function paint(board) {
   place('river-moored-boat', 'boat',
     first ? (curvedStart ? [-2.61, AXES[first.outgoing][1] * .068, .151] : [-2.40, 0, .151]) : [-3.15, 0, .151],
     0, [1.3, 1.3, 1.3]);
-  return placements;
+  return { placements, fallbackTiles };
 }
 
 function boardFromHook(snapshot) {
@@ -93,87 +100,162 @@ function boardFromHook(snapshot) {
   return board;
 }
 
-export async function loadTileRiverAssets(recipe, { id, params }) {
-  if (id !== 'tile-river') return null;
-  const results = await Promise.allSettled(MODELS.map(async model => [
-    CATALOG.get(model) + ':0', await loadGltf(new URL('./assets/' + model + '.glb', import.meta.url).href),
-  ]));
-  const assets = new Map(results.filter(result => result.status === 'fulfilled').map(result => result.value));
-  if (assets.size !== MODELS.length) {
-    for (const asset of assets.values()) asset.dispose?.();
-    console.warn('Tile River models unavailable; using the original scene.', results.find(result => result.status === 'rejected').reason);
-    return null;
-  }
+async function streamModels(models, assets, signal) {
+  const manifest = await fetch(assetUrl('manifest.json'), { signal });
+  if (!manifest.ok) return;
+  const data = await manifest.json();
+  if (data?.version !== 1) return;
+  await Promise.all(MODELS.map(async model => {
+    const digest = data.models?.[model];
+    if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) return;
+    try {
+      await loadAgentSceneModules({ nodes: [{ asset: { id: digest } }] });
+      const integrity = 'sha256-' + btoa(String.fromCharCode(...digest.match(/../g).map(byte => parseInt(byte, 16))));
+      const response = await fetch(assetUrl(model + '.glb'), { signal, integrity });
+      if (!response.ok) return;
+      const asset = await parseGltf(await response.arrayBuffer());
+      if (signal.aborted) asset.dispose();
+      else {
+        models.set(model, digest);
+        assets.set(digest + ':0', asset);
+      }
+    } catch {
+      // This model keeps its SVG or procedural representation.
+    }
+  }));
+}
 
-  const board = startBoard(0, normalizeSeed(Number(params.get('seed') || 2026)));
-  const nodes = paint(board);
-  const fixed = recipe.nodes.filter(node => ['boat', 'scene-player'].includes(node.id) || /^(straight|bend)-\d+$/.test(node.id));
-  const oldBoat = fixed.find(node => node.id === 'boat');
-  oldBoat.asset = assetRef('boat');
-  for (const node of fixed) {
-    if (node === oldBoat || node.id === 'scene-player') continue;
-    // Existing gameplay calls hide() for these IDs during setup.
-    delete node.geometry;
-    delete node.material;
-    node.parent = null;
-  }
-  fixed.push({ id: 'river-frame', asset: assetRef('frame'), translation: [0, 0, 0], rotation: turn(0), scale: UNIT });
+function modelScene(recipe, models, assets, placements) {
+  const nodes = recipe.nodes.filter(node => node.id === 'scene-player');
+  const add = ({ model, ...node }) => {
+    if (models.has(model)) nodes.push({ ...node, asset: { id: models.get(model) } });
+    else if (model === 'channel-link') nodes.push({ ...node, geometry: 'flat', material: 'blue',
+      translation: [node.translation[0], node.translation[1], .145],
+      scale: node.scale.map((value, axis) => value * LINK_SCALE[axis]) });
+  };
+  add({ id: 'river-frame', model: 'frame', parent: null, translation: [0, 0, 0], rotation: turn(0), scale: UNIT });
+  const dot = recipe.nodes.find(node => node.id === 'dot-0');
   for (let index = 0; index < SIZE ** 2; index++) {
     const [x, y] = position(index);
-    fixed.push({ id: 'river-index-' + index, asset: assetRef('index'), translation: [x-.416, y+.416, .186],
-      rotation: turn(0), scale: UNIT });
+    const node = { id: 'river-index-' + index, parent: null, translation: [x-.416, y+.416, .186], rotation: turn(0) };
+    if (models.has('index')) add({ ...node, model: 'index', scale: UNIT });
+    else nodes.push({ ...node, scale: dot.scale, geometry: dot.geometry, material: dot.material });
   }
-  recipe.nodes = [...fixed, ...nodes.values()];
-  Object.assign(recipe.environment, {
-    lightDirection: [-2.9, 2.2, 5.5], keyColor: [1.09, 1.06, 1.02],
-    keyIntensity: 1.72, fillIntensity: 0, ambientIntensity: .26, environmentIntensity: .23,
-  });
-  recipe.shadow.target = [0, 0, 0];
-  Object.assign(recipe.effects, { exposure: .87, contrast: 1.09, vignette: 0, ambientOcclusion: .27 });
+  for (const placement of placements.values()) add(placement);
+  const boat = recipe.nodes.find(node => node.id === 'boat');
+  if (models.has('boat')) add({ ...boat, model: 'boat' });
+  else {
+    const children = recipe.nodes.filter(node => node.parent === 'boat');
+    const { model, ...moored } = placements.get('river-moored-boat');
+    nodes.push(boat, ...children, moored, ...children.map(node => ({
+      ...node, id: 'river-moored-' + node.id, parent: moored.id,
+    })));
+  }
+  return createAgentScene({
+    ...recipe, nodes,
+    environment: {
+      ...recipe.environment, lightDirection: [-2.9, 2.2, 5.5], keyColor: [1.09, 1.06, 1.02],
+      keyIntensity: 1.72, fillIntensity: 0, ambientIntensity: .26, environmentIntensity: .23,
+    },
+    effects: { ...recipe.effects, exposure: .87, contrast: 1.09, vignette: 0, ambientOcclusion: .27 },
+  }, {}, { assets });
+}
 
-  let latest, request = 0, mounted = false;
-  const abort = new AbortController();
-  function scheduleBoard(snapshot) {
-    latest = snapshot;
-    if (request) return;
-    request = requestAnimationFrame(function sync() {
-      request = 0;
-      const api = window.tileRiver;
-      const env = window.__arcadeEnv;
-      if (env?.assets !== assets) return;
-      const next = boardFromHook(latest ?? api?.getBoard?.());
-      if (!next) return;
-      for (const [nodeId, { translation, rotation, scale }] of paint(next)) {
-        env.set(nodeId, { translation, rotation, scale });
+function mountStream(env, recipe, models, assets, readBoard, fallbackBoard, signal) {
+  const { renderer, canvas, scene: original } = env;
+  const render = renderer.render.bind(renderer);
+  const updateParts = renderer.updateParts.bind(renderer);
+  const boat = env.nodes.get('boat');
+  const svgFallback = document.createElement('style');
+  document.head.append(svgFallback);
+  signal.addEventListener('abort', () => svgFallback.remove(), { once: true });
+  const available = model => models.has(model);
+  let scene, rendered = original, lastBoard, mooredPosition, loaded = 0, enabled = false, stopped = false;
+
+  // The runtime still owns the procedural scene and the boat's gameplay transforms.
+  renderer.updateParts = (parts, options) => {
+    if (parts !== original.parts || rendered === original) updateParts(parts, options);
+  };
+  renderer.render = options => {
+    if (stopped || !CORE.every(available)) return render(options);
+    const api = window.tileRiver;
+    const snapshot = readBoard() ?? api?.getBoard();
+    const rebuild = loaded !== models.size;
+    const changed = rebuild || lastBoard !== snapshot;
+    try {
+      let placements;
+      if (changed) {
+        const board = boardFromHook(snapshot) ?? fallbackBoard;
+        const paintResult = paint(board, available);
+        placements = paintResult.placements;
+        mooredPosition = placements.get('river-moored-boat').translation;
+        lastBoard = snapshot;
+        if (rebuild) {
+          scene = modelScene(recipe, models, assets, placements);
+          loaded = models.size;
+        }
+        const selectors = [...paintResult.fallbackTiles].map(index => `#tiles[data-canvas-board] button[data-tile="${index}"] svg`);
+        svgFallback.textContent = selectors.length ? selectors.join(',') + '{display:block;background:var(--sand)}' : '';
       }
-      if (!mounted) {
+      const canvasMode = canvas.parentElement?.hasAttribute('data-canvas-board');
+      const active = !api || canvasMode || !enabled ? scene : original;
+      if (active !== rendered) {
+        renderer.requireShaderFeatures(active.parts);
+        renderer.replaceParts(active.parts);
+        rendered = active;
+      }
+      const ops = [...(placements?.values() ?? [])].filter(({ model }) => available(model) || model === 'channel-link')
+        .map(({ id, model, translation, rotation, scale }) => ({
+          type: 'set-node', id, rotation,
+          translation: available(model) ? translation : [translation[0], translation[1], .145],
+          scale: available(model) ? scale : scale.map((value, axis) => value * LINK_SCALE[axis]),
+        }));
+      ops.push({ type: 'set-node', id: 'boat', translation: boat.translation, scale: boat.scale });
+      ops.push({
+        type: 'set-node', id: 'river-moored-boat',
+        translation: mooredPosition,
+        scale: boat.scale[0] > .01 ? HIDDEN : [1.3, 1.3, 1.3],
+      });
+      for (let i = 0; i < ops.length; i += 256) scene.apply(ops.slice(i, i + 256), { expectedRevision: scene.revision });
+      if (active === original) return render(options);
+      updateParts(scene.parts);
+      if (!enabled && api) {
         api.setCanvasBoard(true);
-        mounted = true;
-        const update = env.update;
-        const boatOverlay = document.getElementById('boat');
-        env.update = dt => {
-          update?.(dt);
-          const boat = env.nodes.get('boat');
-          env.set('river-moored-boat', { scale: boat.scale[0] > .01 ? HIDDEN : [1.3, 1.3, 1.3] });
-          const canvasBoard = env.canvas.parentElement?.hasAttribute('data-canvas-board');
-          boatOverlay.style.visibility = canvasBoard ? 'hidden' : '';
-          if (canvasBoard) {
-            const { eye: [, , distance], fov } = env.camera;
-            const baseDistance = env.camera.eye[1] === 0 ? distance : distance - .17;
-            env.camera = { ...env.camera, fov, eye: [0, -.65, baseDistance + .17], target: [0, 0, .17] };
-          }
-        };
+        enabled = true;
       }
-    });
-  }
-  window.addEventListener(EVENT, event => scheduleBoard(event.detail), { signal: abort.signal });
-  const frameAsset = assets.get(CATALOG.get('frame') + ':0');
-  const dispose = frameAsset.dispose.bind(frameAsset);
-  // The runtime owns the lifetime of decoded assets and disposes them when boot fails or the page exits.
-  frameAsset.dispose = () => {
+      return render({
+        ...options, ...env.camera, eye: [0, -.65, env.camera.eye[2] + .17], target: [0, 0, .17],
+        environment: scene.environment, effects: scene.effects, exposure: scene.effects.exposure,
+      });
+    } catch {
+      stopped = true;
+      api?.setCanvasBoard(false);
+      renderer.replaceParts(original.parts);
+      rendered = original;
+      return render(options);
+    }
+  };
+}
+
+export function loadTileRiverAssets(recipe, { id, params }) {
+  if (id !== 'tile-river') return null;
+  const assets = new Map(), models = new Map();
+  const abort = new AbortController();
+  void streamModels(models, assets, abort.signal).catch(() => {});
+  const fallbackBoard = startBoard(0, normalizeSeed(Number(params.get('seed') || 2026)));
+  let latest, request;
+  window.addEventListener(EVENT, event => { latest = event.detail; }, { signal: abort.signal });
+  window.addEventListener('pagehide', () => {
     abort.abort();
     cancelAnimationFrame(request);
-    dispose();
-  };
+  }, { once: true });
+  request = requestAnimationFrame(function connect() {
+    const env = window.__arcadeEnv;
+    if (env?.assets === assets) {
+      mountStream(env, recipe, models, assets, () => latest, fallbackBoard, abort.signal);
+    } else if (!document.querySelector('#loading').textContent.includes('could not start')) {
+      request = requestAnimationFrame(connect);
+    }
+  });
   return assets;
 }
