@@ -181,7 +181,24 @@ export async function playBoxFort(browser, base, shots) {
           x === closedX && y > closedY && z < closedZ;
       });
       await photograph('09-tower-cleared');
-      await moveTo(3.75, -23.3);
+      await page.evaluate(() => {
+        const { state } = window.__game;
+        state.player = [2.55, 0, -23.3];
+        state.yaw = Math.PI / 2;
+        state.pitch = 0;
+      });
+      if (touch) {
+        const box = await page.getByRole('button', { name: 'Move forward', exact: true }).boundingBox();
+        await send('touchStart', [{ x: box.x + box.width / 2, y: box.y + box.height / 2, id: 2 }]);
+      } else await page.keyboard.down('KeyW');
+      try {
+        await wait(() => window.__game.state.player[0] > 2.8);
+        const time = await page.evaluate(() => window.__game.t);
+        await wait(time => window.__game.t > time + 0.5, time);
+        assert.ok((await read()).player[0] < 3.175, 'the right-flank carton must block movement');
+      } finally {
+        if (touch) await send('touchEnd'); else await page.keyboard.up('KeyW');
+      }
       const [tinX, , tinZ] = await page.evaluate(() => window.__game.point('biscuit-tin'));
       await moveTo(tinX, tinZ, { next: true });
       await page.getByRole('heading', { name: 'Biscuits secured!' }).waitFor();
