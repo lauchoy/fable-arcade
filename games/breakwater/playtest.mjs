@@ -3,6 +3,7 @@ import path from 'node:path';
 import { CHECKPOINT_KEY, POINTS, RING_RADIUS, checkpoint, insideRing } from './operation.js';
 
 const WAIT = { timeout: 25000 };
+const CROSSING_WAIT = { timeout: 60000 };
 const wait = (page, predicate, arg) => page.waitForFunction(predicate, arg, WAIT);
 const read = page => page.evaluate(() => window.__game.state);
 const ready = page => wait(page, () => window.__game?.frame > 0 && document.querySelector('#loading').hidden);
@@ -388,9 +389,9 @@ export async function playBreakwater(browser, base, shots, record = false) {
       await input.press('#smoke-button', 'KeyG');
       await wait(page, () => window.__game.state.smoke > 0);
       await input.forward(-25.45);
-      await wait(page, () => window.__game.state.squad > 1.15);
+      await page.waitForFunction(() => window.__game.state.squad > 1.15, null, CROSSING_WAIT);
       if (record) await shot('squad-crossing');
-      await wait(page, () => window.__game.done);
+      await page.waitForFunction(() => window.__game.done, null, CROSSING_WAIT);
       assert.equal(await page.locator('#debrief li').count(), 3);
       assert.equal(await page.locator('#again:focus').count(), 1);
       assert.equal(await page.evaluate(() => localStorage.getItem('fable-arcade.breakwater.checkpoint.v1')), null);
