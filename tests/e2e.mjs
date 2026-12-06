@@ -486,6 +486,7 @@ async function frozenFrameTest(browser, g) {
   try {
     await page.goto(`${BASE}/games/${g.id}/index.html?t=4.2&seed=3`, { waitUntil: 'load', timeout: 20000 });
     await page.waitForFunction(() => window.__game?.frame > 2);
+    if (g.id === 'tarn') await page.evaluate(() => window.__game.assetsReady);
     const screenshot = g.id === 'under-the-glass'
       ? () => page.evaluate(() => new Promise(resolve => {
         const { renderer, canvas } = window.__game;
