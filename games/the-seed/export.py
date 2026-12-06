@@ -30,7 +30,7 @@ def slot(name, data):
     return node
 
 
-def bake(obj, materials, target, channel, *, repeating=False):
+def bake(obj, materials, target, channel):
     image = bpy.data.images.new(channel, width=RESOLUTION, height=RESOLUTION,
                                 alpha=False, float_buffer=True, is_data=True)
     for material, shader, output, source, opacity, uv in materials:
@@ -59,17 +59,7 @@ def bake(obj, materials, target, channel, *, repeating=False):
     values = np.empty(RESOLUTION * RESOLUTION * 4, dtype=np.float32)
     image.pixels.foreach_get(values)
     bpy.data.images.remove(image)
-    values = values.reshape(RESOLUTION, RESOLUTION, 4)
-    if repeating:
-        half = 24
-        for axis in (0, 1):
-            strip = np.moveaxis(values, axis, 0)
-            middle = 0.5 * (strip[0].copy() + strip[-1].copy())
-            for i in range(half):
-                weight = 0.5 + 0.5 * math.cos(math.pi * i / half)
-                strip[i] += (middle - strip[i]) * weight
-                strip[-1-i] += (middle - strip[-1-i]) * weight
-    return values
+    return values.reshape(RESOLUTION, RESOLUTION, 4)
 
 
 def write_image(path, values, color=False):
@@ -163,6 +153,12 @@ def export_mesh(source, key, path, root):
         material = original.copy()
         obj.data.materials[index] = material
         data = material.node_tree
+        if repeating and "Ocean render tiling" in data.nodes:
+            data.nodes["Ocean render tiling"].outputs[0].default_value = math.tau
+            detail = data.nodes["Ocean render detail"]
+            detail.inputs["To Min"].default_value = detail.inputs["To Max"].default_value = 1.0
+        if "Ground contact shading" in data.nodes:
+            data.nodes["Ground contact shading"].inputs[0].default_value = 0
         shader = next(node for node in data.nodes if node.type == "BSDF_PRINCIPLED")
         output = next(node for node in data.nodes if node.type == "OUTPUT_MATERIAL").inputs["Surface"]
         surface = output.links[0].from_node
@@ -185,13 +181,13 @@ def export_mesh(source, key, path, root):
         slot("Bake target", data)
         materials.append((material, shader, output, surface, opacity, mapped))
     opacity = any(entry[4] != 1 for entry in materials)
-    color = bake(obj, materials, target, "color", repeating=repeating)
+    color = bake(obj, materials, target, "color")
     if opacity:
         color[:, :, 3] = bake(obj, materials, target, "alpha")[:, :, 0]
     else:
         color[:, :, 3] = 1
-    rough = bake(obj, materials, target, "roughness", repeating=repeating)
-    normals = bake(obj, materials, target, "normal", repeating=repeating)
+    rough = bake(obj, materials, target, "roughness")
+    normals = bake(obj, materials, target, "normal")
     color_image = write_image(root / "base.png", color, color=True)
     normals[:, :, 3] = rough[:, :, 3] = 1
     normal_image = write_image(root / "normal.png", normals)
@@ -216,9 +212,12 @@ def export_mesh(source, key, path, root):
     normal = data.nodes.new("ShaderNodeNormalMap")
     data.links.new(normal_tex.outputs["Color"], normal.inputs["Color"])
     data.links.new(normal.outputs[0], shader.inputs["Normal"])
-    if repeating or key.startswith("21-"):
+    if key.startswith(("09-", "11-", "14-")):
+        data.links.new(data.nodes["Base"].outputs["Color"], shader.inputs["Emission Color"])
+        shader.inputs["Emission Strength"].default_value = 0.11 if key.startswith("11-") else 0.045
+    if key.startswith("21-"):
         shader.inputs["IOR"].default_value = 1.333
-        shader.inputs["Transmission Weight"].default_value = 0.18 if repeating else 0.70
+        shader.inputs["Transmission Weight"].default_value = 0.70
     obj.data.materials.clear()
     obj.data.materials.append(baked)
     for poly in obj.data.polygons:

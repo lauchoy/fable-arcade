@@ -114,6 +114,10 @@ try {
       const spring = new Map(await current());
       assert(spring.has('gardener') && spring.has('grass') && spring.has('seed'));
       assert(!spring.has('tree'), 'the unplanted seed must not show a tree');
+      assert(spring.has('sea') && ![...spring.keys()].some(id => id.startsWith('shoal-')));
+      const { skyTop, skyBottom } = await page.evaluate(() => window.__arcadeEnv.scene.environment);
+      assert(skyTop[2] > 5 * skyTop[0] && skyBottom[0] > skyTop[0],
+        'the in-game sky uses a deeper blue above a light horizon');
       await page.goto(`http://127.0.0.1:${PORT}/games/the-seed/index.html?t=36`);
       await page.waitForFunction(() => window.__arcadeEnv?.frame > 0, null, { timeout: 25000 });
       const winter = new Map(await current());

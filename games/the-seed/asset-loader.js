@@ -7,9 +7,16 @@ const identity = [0, 0, 0, 1];
 const empty = { id: '0'.repeat(64) };
 
 export async function loadSeedAssets(recipe) {
-  const response = await fetch(new URL('manifest.json', models));
-  if (!response.ok) throw Error(`The seed asset manifest returned ${response.status}`);
-  const { files, states } = await response.json();
+  const read = async url => {
+    const response = await fetch(url);
+    if (!response.ok) throw Error(`The seed asset request returned ${response.status}: ${url.pathname}`);
+    return response.json();
+  };
+  const [{ files, states }, look] = await Promise.all([
+    read(new URL('manifest.json', models)), read(new URL('./look.json', import.meta.url))
+  ]);
+  Object.assign(recipe.environment, look.environment);
+  Object.assign(recipe.effects, look.effects);
   const assets = new Map();
   try {
     const entries = Object.entries(files);

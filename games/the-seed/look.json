@@ -1,0 +1,16 @@
+{
+  "environment": {
+    "lightDirection": [-6, 6, 2],
+    "skyTop": [0.055, 0.27, 0.62],
+    "skyBottom": [0.60, 0.77, 0.86],
+    "fogColor": [0.60, 0.77, 0.86],
+    "fogDensity": 0.010,
+    "keyIntensity": 0.98,
+    "fillIntensity": 0.18,
+    "ambientIntensity": 0.21
+  },
+  "effects": {
+    "ambientOcclusion": 0.45,
+    "ambientOcclusionRadius": 0.32
+  }
+}
