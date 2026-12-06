@@ -35,11 +35,11 @@
     {
       id: 'tarn', original: 10, rank: 3, tier: 'II', minutes: 90, cost: 15.95,
       title: 'Tarn', subtitle: 'A speaker with ferrofluid',
-      logline: 'A dark page for an invented speaker. Ferrofluid rises into spikes under the pointer. Set the magnet strength.',
+      logline: 'Tune the magnetic field on a speaker test bench. Then open the case to see what makes it move.',
       prompt: 'A page with six sections. The scroll takes the product apart. A silent pulse moves the fluid until you enable sound.',
       tech: '67.js WebGL2, moving spikes, exploded view',
-      controls: 'Move the pointer to move the magnet. Set strength with the slider or up and down arrows.',
-      goal: 'Match three field strengths.',
+      controls: 'Set strength with the slider. Tap the grid or use its arrow keys to move the magnet.',
+      goal: 'Match strength and position, then explore three speaker parts.',
       palette: { bg: '#0b0c0d', ink: '#ece9e2', accent: '#b48b45', accent2: '#7d8f96' }
     },
     {
