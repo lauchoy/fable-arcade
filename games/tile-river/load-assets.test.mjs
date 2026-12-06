@@ -29,7 +29,7 @@ test('a late core model does not block play; a missing bridge keeps its own SVG'
   await page.route('**/straight.glb', async route => { await gate.promise; await route.continue(); });
   const optional = Promise.withResolvers();
   t.after(optional.resolve);
-  await page.route('**/index.glb', async route => { await optional.promise; await route.continue(); });
+  await page.route('**/mouth-cap.glb', async route => { await optional.promise; await route.continue(); });
   await page.route('**/bridge.glb', route => route.fulfill({ status: 404 }));
   await page.goto(url);
   await page.locator('#loading').waitFor({ state: 'hidden' });
@@ -128,3 +128,47 @@ for (const failure of ['decode error', 'mount throw']) {
     assert.equal(await page.evaluate(() => window.__arcadeEnv.error), undefined);
   });
 }
+
+test('the loader fits the frame and terminal basins while 3D tiles track the inset on resize', async t => {
+  const page = await open(t);
+  await page.goto(url);
+  await page.locator('#tiles[data-canvas-board]').waitFor();
+  await page.waitForFunction(() => {
+    const { assets, renderer } = window.__arcadeEnv;
+    return assets.size === 16 && ['bridge', 'lock', 'lock-open', 'cap', 'sea-water'].every(model =>
+      renderer.fitParts.some(part => part.name.startsWith('river-' + model + '-0/')
+        || (model === 'cap' && part.name.startsWith('river-cap-0-'))
+        || (model === 'sea-water' && part.name.startsWith('river-sea-water/'))));
+  });
+  const check = async () => {
+    await page.waitForFunction(() => {
+      const inset = window.tileRiver.getBoard().inset;
+      const canvas = document.querySelector('#stage').getBoundingClientRect();
+      const button = document.querySelector('[data-tile="0"]').getBoundingClientRect();
+      return inset && Math.abs(inset.left - button.width * .7) < .1 &&
+        Math.abs(inset.left - button.left + canvas.left) < .1;
+    });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const result = await page.evaluate(() => {
+      const { renderer, canvas } = window.__arcadeEnv;
+      const matrix = renderer.viewProjection;
+      const rect = canvas.getBoundingClientRect();
+      const project = (x, y, z) => [
+        rect.left + rect.width * (1 + matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12]) / 2,
+        rect.top + rect.height * (1 - matrix[1] * x - matrix[5] * y - matrix[9] * z - matrix[13]) / 2,
+      ];
+      const errors = [0, 4, 12, 20, 24].map(index => {
+        const tile = document.querySelector(`[data-tile="${index}"]`).getBoundingClientRect();
+        const [x, y] = project((index % 5 - 2) * 1.16, (2 - Math.floor(index / 5)) * 1.16, .19);
+        return Math.hypot(x - tile.left - tile.width / 2, y - tile.top - tile.height / 2);
+      });
+      const [west] = project(-3.505, 0, .19), [east] = project(3.4, 0, .19);
+      return { maxError: Math.max(...errors), frameFits: west > rect.left && east < rect.right };
+    });
+    assert.ok(result.maxError < 1, JSON.stringify(result));
+    assert.equal(result.frameFits, true);
+  };
+  await check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await check();
+});

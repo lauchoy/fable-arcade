@@ -5,13 +5,16 @@ import { channels, INLET, normalizeSeed, OUTLET, SIZE, startBoard, traceRiver } 
 
 const EVENT = 'tileriver:board';
 const MODELS = [
-  'frame', 'boat', 'index', 'channel-link', 'straight', 'bend', 'bridge', 'lock',
+  'frame', 'boat', 'straight', 'bend', 'bridge', 'lock',
   'two-face-flat', 'two-face-turn', 'wet-line', 'wet-curve', 'bridge-water', 'vortex-kit', 'lock-open',
-  'lock-approach',
+  'lock-approach', 'mouth-cap', 'sea-water',
 ];
 const CORE = ['frame', 'straight', 'bend', 'wet-line', 'wet-curve'];
 const assetUrl = name => new URL('./assets/' + name, import.meta.url);
 const PITCH = 1.16;
+const MARGIN = .7;
+const TILE_TOP = .19;
+const MOUTH = .555;
 const AXES = [[1, 0], [0, -1], [-1, 0], [0, 1]];
 const UNIT = [1, 1, 1];
 const HIDDEN = [.0001, .0001, .0001];
@@ -35,6 +38,7 @@ function paint(board, available) {
   const trace = traceRiver(board);
   const wet = board.wet ?? trace.wet;
   const blockedLock = trace.stop?.reason === 'lock' ? trace.stop : null;
+  const last = wet.at(-1);
   const lanes = new Map(wet.map(entry => [slot(entry.index, entry.lane), entry]));
   const placements = new Map();
   const fallbackTiles = new Set();
@@ -54,9 +58,19 @@ function paint(board, available) {
     if (!available(body) || (lockApproach !== null && !available('lock-approach'))) fallbackTiles.add(index);
     pool(body, origin, lockApproach ?? tile.rotation);
     if (lockApproach !== null) pool('lock-approach', origin, lockApproach);
+    const paths = channels(tile);
+    for (const [port, [dx, dy]] of AXES.entries()) {
+      const x = index % SIZE + dx, y = Math.floor(index / SIZE) - dy;
+      if (x >= 0 && x < SIZE && y >= 0 && y < SIZE) continue;
+      if ((index === INLET && port === 2) || (index === OUTLET && port === 0)) continue;
+      const capped = tile.type !== 'whirlpool' && paths.some(path => path.includes(port));
+      place('river-cap-' + index + '-' + port, 'mouth-cap',
+        [origin[0] + dx * (MOUTH - .064), origin[1] + dy * (MOUTH - .064), .121],
+        port, capped ? [1, 1, .46] : HIDDEN);
+    }
     for (let lane = 0; lane < 2; lane++) {
       const key = slot(index, lane), flow = lanes.get(key);
-      const ports = channels(tile)[lane];
+      const ports = paths[lane];
       const bend = ports && (ports[0] + 2) % 4 !== ports[1];
       const upper = tile.type === 'bridge' && lane === 1;
       const model = upper ? 'bridge-water' : bend ? 'wet-curve' : 'wet-line';
@@ -81,6 +95,13 @@ function paint(board, available) {
   }
   const start = lanes.has(slot(INLET, 0)) || lanes.has(slot(INLET, 1));
   place('river-source-link', 'channel-link', [-2.9, 0, 0], 0, start ? UNIT : HIDDEN);
+  place('river-sea-water', 'sea-water', [0, 0, 0], 0, last?.index === OUTLET && last.outgoing === 0 ? UNIT : HIDDEN);
+  const stopDirection = last?.outgoing ?? 0;
+  const [dx, dy] = AXES[stopDirection];
+  const [x, y] = position(last?.index ?? INLET);
+  const upperStop = tiles[last?.index]?.type === 'bridge' && last.lane === 1;
+  place('river-wet-stop', 'mouth-cap', [x + dx * (MOUTH - .039), y + dy * (MOUTH - .039), .127],
+    stopDirection, last && trace.stop?.reason === 'gap' && !upperStop ? [1, 1, .63] : HIDDEN);
   const first = wet[0];
   const curvedStart = first && first.outgoing % 2;
   place('river-moored-boat', 'boat',
@@ -98,6 +119,21 @@ function boardFromHook(snapshot) {
   const board = { tiles: snapshot.cells, high: snapshot.high };
   board.wet = traceRiver(board).wet.filter(({ index, lane }) => snapshot.cells[index].wetLanes.includes(lane));
   return board;
+}
+
+function boardCamera(camera, canvas, inset) {
+  if (!inset?.width || !inset.height) {
+    return { ...camera, eye: [0, -.65, camera.eye[2] + .17], target: [0, 0, .17] };
+  }
+  const { width, height } = canvas.getBoundingClientRect();
+  const gap = parseFloat(getComputedStyle(canvas.parentElement).columnGap) || 0;
+  const pixelsPerUnit = (inset.width + gap) / (SIZE * PITCH);
+  return {
+    ...camera, projection: 'orthographic',
+    orthographicHeight: width * canvas.height / (canvas.width * pixelsPerUnit),
+    eye: [0, -.65, 12 + TILE_TOP], target: [0, 0, TILE_TOP],
+    shift: [.5 - (inset.left + inset.width / 2) / width, (inset.top + inset.height / 2) / height - .5],
+  };
 }
 
 async function streamModels(models, assets, signal) {
@@ -128,18 +164,17 @@ async function streamModels(models, assets, signal) {
 function modelScene(recipe, models, assets, placements) {
   const nodes = recipe.nodes.filter(node => node.id === 'scene-player');
   const add = ({ model, ...node }) => {
-    if (models.has(model)) nodes.push({ ...node, asset: { id: models.get(model) } });
-    else if (model === 'channel-link') nodes.push({ ...node, geometry: 'flat', material: 'blue',
+    if (model === 'channel-link') nodes.push({ ...node, geometry: 'flat', material: 'blue',
       translation: [node.translation[0], node.translation[1], .145],
       scale: node.scale.map((value, axis) => value * LINK_SCALE[axis]) });
+    else if (models.has(model)) nodes.push({ ...node, asset: { id: models.get(model) } });
   };
   add({ id: 'river-frame', model: 'frame', parent: null, translation: [0, 0, 0], rotation: turn(0), scale: UNIT });
   const dot = recipe.nodes.find(node => node.id === 'dot-0');
   for (let index = 0; index < SIZE ** 2; index++) {
     const [x, y] = position(index);
     const node = { id: 'river-index-' + index, parent: null, translation: [x-.416, y+.416, .186], rotation: turn(0) };
-    if (models.has('index')) add({ ...node, model: 'index', scale: UNIT });
-    else nodes.push({ ...node, scale: dot.scale, geometry: dot.geometry, material: dot.material });
+    nodes.push({ ...node, scale: dot.scale, geometry: dot.geometry, material: dot.material });
   }
   for (const placement of placements.values()) add(placement);
   const boat = recipe.nodes.find(node => node.id === 'boat');
@@ -217,7 +252,7 @@ function mountStream(env, recipe, models, assets, readBoard, fallbackBoard, sign
       }
       const snapshot = readBoard() ?? api?.getBoard();
       const pending = [...models].filter(([model]) => !available(model) && !rejected.has(model));
-      const changed = pending.length > 0 || lastBoard !== snapshot;
+      const changed = pending.length > 0 || lastBoard?.cells !== snapshot?.cells || !scene;
       let placements;
       if (changed) {
         const board = boardFromHook(snapshot) ?? fallbackBoard;
@@ -254,11 +289,14 @@ function mountStream(env, recipe, models, assets, readBoard, fallbackBoard, sign
       for (let i = 0; i < ops.length; i += 256) scene.apply(ops.slice(i, i + 256), { expectedRevision: scene.revision });
       updateParts(scene.parts);
       if (!enabled && api) {
-        api.setCanvasBoard(true);
+        if (!canvas.parentElement?.hasAttribute('data-canvas-board')) {
+          if (snapshot && 'inset' in snapshot) api.setCanvasBoard(true, { margin: MARGIN });
+          else api.setCanvasBoard(true);
+        }
         enabled = true;
       }
       return render({
-        ...options, ...env.camera, eye: [0, -.65, env.camera.eye[2] + .17], target: [0, 0, .17],
+        ...options, ...boardCamera(env.camera, canvas, api?.getBoard()?.inset),
         environment: scene.environment, effects: scene.effects, exposure: scene.effects.exposure,
       });
     } catch {
