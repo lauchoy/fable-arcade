@@ -1,4 +1,5 @@
 import { boot } from '../shared/scene-runtime.js';
+import { loadBreakwaterAssets } from './asset-loader.js';
 import { battle } from './battle.js';
 import { CHECKPOINT_KEY, checkpoint, decodeCheckpoint, namedStart } from './operation.js';
 import { hud, store } from './presentation.js';
@@ -34,7 +35,7 @@ boot('breakwater', e => {
       presentation.finish();
     },
   });
-}).then(e => {
+}, loadBreakwaterAssets).then(e => {
   byId('loading').hidden = true;
   if (!e.auto && !e.frozen) e.canvas.focus({ preventScroll: true });
 }).catch(error => {
