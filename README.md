@@ -30,7 +30,7 @@ The costs below belong to the source bundle. They are not costs of this rebuild.
 | 5 | 7 | Many hands | 110 min | $17.00 | Send eight helpers to work |
 | 6 | 8 | The seed | 110 min | $23.31 | Help a tree through five seasons |
 | 7 | 5 | The fast lens | 110 min | $27.13 | Capture two specimens and earn a bench certificate |
-| 8 | 6 | The crystal tumbler | 110 min | $35.53 | Match three light angles |
+| 8 | 6 | The crystal tumbler | 110 min | $35.53 | Match light and ice to save three settings |
 | 9 | 2 | The cork gallery | 150 min | $11.39 | Hit fifteen plates |
 | 10 | 9 | Shareware, 1996 | 150 min | $37.62 | Draw, play, and print a sprite |
 | 11 | 1 | Under the glass | 150 min | $33.18 | Drop targets and hold three rings |
@@ -93,22 +93,24 @@ The old few-hundred-KB estimate no longer applies.
 Run the API on a persistent Node host with a writable volume. Set `PORT` and `DATA_DIR`.
 SQLite uses one process. It is not a multi-region or highly available service.
 Connect Neon with a separate database branch per Vercel Preview. Set Preview's `DATABASE_URL` to the pooled URL for that branch; never point it at Production.
-The Vercel build applies `migrations/001_progress.sql` automatically on Preview when `DATABASE_URL` is set, using the same URL as the API. Production builds skip the migration unless explicitly enabled.
+The Vercel build applies `migrations/001_progress.sql` and `002_progress_rate_limits.sql` automatically on Preview when `DATABASE_URL` is set, using the same URL as the API. Production builds skip the migrations unless explicitly enabled.
 The build then runs `npm run build:static -- --sync` to publish the browser runtime from `dist/`. Vercel serves `/api/*` separately.
 The catalog keeps progress in the browser if the API is unavailable.
 Stats and leaderboards can use the CDN cache; individual progress responses never use it.
 `npm run build:static` without `--sync` still builds a standalone site that does not call the API.
 The Node/SQLite server still supports synced progress when run separately. Vercel's ephemeral filesystem cannot hold its database.
 
+Vercel allows up to 300 progress reads and 600 writes per client IP per minute, and 180 writes per restore code per minute. Limits are shared across instances through Postgres. A blocked request returns `429` with `Retry-After`; public stats and leaderboards do not use these buckets. Both servers cap a progress request body at 32 KiB. Vercel clamps new reported scores to a per-game plausibility ceiling; it does not verify play or rewrite old scores. The local SQLite server keeps its existing rate thresholds and score limits.
+
 #### Production progress schema
 
-After getting approval, but before merging the synced build into the Production branch:
+After getting approval, but before merging a change that requires a new schema in Production (including the rate-limit table):
 
 1. In Vercel → `lauchoys-projects` → `fable-arcade` → Settings → Environment Variables, add `MIGRATE_PRODUCTION=1` for **Production only**.
 2. Merge the synced build. Its first Production build uses the project's existing pooled `DATABASE_URL` and applies the schema before publishing the site. Check for `Production progress migration applied.` in that deployment's build log. A migration failure fails the build rather than publishing it.
 3. Remove `MIGRATE_PRODUCTION` from Vercel once the migration succeeds, so later Production builds skip it.
 
-The build does not need to export or reveal the database URL. The schema transaction only creates missing tables and indexes, so it is safe to rerun. Without the schema, progress, stats and leaderboard requests return 503; the catalog keeps saves on this device and hides cloud restore and top scores until sync is available.
+The build does not need to export or reveal the database URL. The schema transactions only create missing tables and indexes, so they are safe to rerun. Without the base schema, database-backed endpoints return 503; without only the rate-limit table, progress reads and writes return 503. The catalog keeps saves on this device and hides cloud restore and top scores until sync is available.
 
 To migrate existing progress, stop writes to SQLite before the final import and point `DATABASE_URL` at the migrated Postgres database:
 
@@ -177,7 +179,8 @@ To try The Tile River, run `npm start` and open [the game](http://localhost:8080
 
 These are procedural 3D prototypes. They are not full reproductions of every source requirement.
 There are no Cycles bakes, path-traced runtime scenes, or skinned soldiers.
-The crystal light streaks illustrate caustics; they are not traced physical caustics.
+The Crystal Tumbler saves cleared light settings on this device for free inspection.
+Its light streaks illustrate caustics; they are not traced physical caustics.
 The lens uses Snell-law rays through thirteen surfaces and seven elements.
 The films use short task-driven sequences, not full-length cinematic timelines.
 The river teaches bridges, tide locks, one-way whirlpools, and two-face tiles across six walls, then combines them on the final wall.

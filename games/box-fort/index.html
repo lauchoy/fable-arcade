@@ -5,15 +5,69 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="../../assets/favicon.svg">
 <link rel="stylesheet" href="../shared/scene.css">
-<title>box-fort - The Thirteen</title>
+<link rel="stylesheet" href="./fort.css">
+<title>The Box Fort | The Thirteen</title>
 </head>
 <body>
-<canvas id="stage" aria-label="Interactive 3D game"></canvas>
-<header class="hud"><div class="eyebrow">THE THIRTEEN / 67.JS</div><h1 id="title"></h1><p id="hint"></p></header>
-<section class="dock" aria-label="Game controls"><div id="status" role="status"></div><div id="controls"></div><div id="details"></div></section>
-<nav class="tools" aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Restart</button><button id="sound" type="button">Enable sound</button></nav>
-<section id="end" hidden aria-label="Game result"><div class="end-card"><div class="eyebrow">PROGRESS SAVED</div><h2>Game cleared</h2><p id="end-score"></p><button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button></div></section>
-<div id="loading" role="status">Loading the 3D scene.</div>
+<canvas id="stage" tabindex="0" aria-label="Box Fort arena" aria-describedby="hint"></canvas>
+<header class="fort-header">
+  <div class="wordmark"><span class="box-icon" aria-hidden="true">◈</span><h1 id="title">The Box Fort</h1></div>
+  <ol class="route" aria-label="Fort route">
+    <li data-room="0"><span>01</span> Gate</li><li data-room="1"><span>02</span> Tunnel</li><li data-room="2"><span>03</span> Tower</li>
+  </ol>
+</header>
+<section class="briefing" aria-label="Current objective">
+  <p class="eyebrow" id="room-tag"></p>
+  <h2 id="room-name"></h2>
+  <p id="status" role="status"></p>
+  <p id="room-tip"></p>
+  <button id="deploy" class="primary" type="button" disabled>Start patrol</button>
+</section>
+<p id="danger" class="danger" hidden><span aria-hidden="true">!</span><span id="danger-text"></span></p>
+<div class="reticle" aria-hidden="true"></div>
+<p id="cue" class="cue" role="status"></p>
+<footer class="fort-footer">
+  <div class="supplies">
+    <div class="stat"><span class="eyebrow">Stickers</span><span id="stickers" aria-label="3 of 3 stickers">★★★</span></div>
+    <div class="stat"><span class="eyebrow">Bands</span><span id="bands">5 / 5</span></div>
+    <button id="reload" type="button">Reload</button>
+  </div>
+  <p id="hint"></p>
+  <nav class="fort-menu" aria-label="Game menu">
+    <button id="back" type="button">All games</button><button id="restart" type="button">Restart</button>
+    <button id="sound" type="button" aria-pressed="false">Sound off</button>
+    <label class="volume"><span class="sr-only">Volume</span><input id="volume" type="range" min="0" max="100" value="65"></label>
+  </nav>
+</footer>
+<div class="move-pad" aria-label="Move pad" role="group">
+  <button type="button" data-key="KeyW" aria-label="Move forward">↑</button>
+  <button type="button" data-key="KeyA" aria-label="Move left">←</button>
+  <button type="button" data-key="KeyS" aria-label="Move back">↓</button>
+  <button type="button" data-key="KeyD" aria-label="Move right">→</button>
+</div>
+<button id="fire" class="primary" type="button" aria-label="Fire rubber band">Fire</button>
+<section id="failure" class="overlay" hidden aria-labelledby="failure-title">
+  <div class="result-card">
+    <p class="eyebrow">Patrol stopped · Checkpoint held</p>
+    <h2 id="failure-title">Out of stickers</h2>
+    <p id="retry-tip"></p>
+    <button id="retry" class="primary" type="button">Retry checkpoint</button>
+    <button id="retreat" type="button">All games</button>
+  </div>
+</section>
+<section id="end" class="overlay" hidden aria-labelledby="end-title">
+  <div class="result-card">
+    <p class="eyebrow">Patrol complete · Progress saved</p>
+    <h2 id="end-title">Biscuits secured!</h2>
+    <p id="end-score"></p>
+    <p id="challenge"></p>
+    <button id="again" class="primary" type="button">Play again</button>
+    <button id="exit" type="button">All games</button>
+  </div>
+</section>
+<div id="loading" class="overlay">
+  <div class="result-card"><p id="load-message" role="status">Unfolding the fort.</p><button id="load-retry" type="button" hidden>Try again</button><button id="load-back" type="button" hidden>All games</button></div>
+</div>
 <script src="../../assets/sdk.js"></script>
 <script src="../../assets/manifest.js"></script>
 <script type="module" src="./game.js"></script>
