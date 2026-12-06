@@ -1,12 +1,23 @@
 import { createSharedTextures, loadGltf } from '../../assets/67js/gltf.js';
 import { loadAgentSceneModules } from '../../assets/67js/agent-scene.js';
-import { quat } from '../shared/scene-runtime.js';
+import { clamp, quat } from '../shared/scene-runtime.js';
+import { POINTS, SMOKE_SECONDS } from './operation.js';
 
 const identity = [0, 0, 0, 1];
 const unit = [1, 1, 1];
 const yaw = angle => quat([0, 1, 0], angle);
 const ringLightOffsets = [[1.15, 0], [-1.15, 0], [0, 1.15], [0, -1.15]];
 const staticScenes = ['route', 'market-square', 'tram-bridge', 'tower-yard'];
+const effectModels = ['first-person-carbine', 'bridge-launcher', 'amber-projectile', 'pale-projectile', 'drifting-smoke'];
+const projectileKinds = ['amber', 'pale'];
+const smokeCards = [
+  [-.70, .39, -27.74, .78, .55, -.15],
+  [ .66, .46, -27.65, .91, .66,  .10],
+  [-.36, .89, -27.94, .92, 1.04, .17],
+  [ .48, 1.03, -28.03, .84, 1.06, -.18],
+  [-.21, 1.47, -27.75, .73, .96, .30],
+  [ .24, 1.77, -27.80, .55, .82, -.21],
+];
 const kit = {
   'capture-ring': { anchor: /^zone-\d$/, fields: { rotation: identity, scale: unit } },
   'first-person-hands': { mesh: /^(left|right)-glove$/, parent: 'weapon', translation: [0, -.52, 0] },
@@ -30,8 +41,9 @@ function addLighting(recipe) {
   Object.assign(recipe.environment, { keyIntensity: 1.25, fillIntensity: .48, ambientIntensity: .6, fogDensity: .0045 });
   recipe.effects.exposure = 1.05;
   recipe.environment.pointLights.push(...recipe.nodes.filter(({ id }) => /^zone-\d$/.test(id))
-    .flatMap(({ translation: [x, , z] }) => ringLightOffsets.map(([dx, dz]) => ({
-      position: [x + dx, .18, z + dz], color: [1, .37, .10], intensity: 2.4, radius: .22, range: 2.4,
+    .flatMap(({ id, translation: [x] }) => ringLightOffsets.map(([dx, dz]) => ({
+      position: [x + dx, .18, POINTS[Number(id.at(-1))].ring + dz],
+      color: [1, .37, .10], intensity: 2.4, radius: .22, range: 2.4,
     }))));
 }
 
@@ -39,8 +51,8 @@ function planModel(folder, name, model, nodes, staticParts) {
   const assets = new Map([[localAssetId(folder + '/' + name) + ':0', model]]);
   const additions = [];
   const replacements = new Map();
-  function mount(id, part, { parent = null, translation = [0, 0, 0], rotation = identity, scale = unit } = {}) {
-    additions.push({ id, parent, translation, rotation, scale, asset: { id: localAssetId(part) } });
+  function mount(id, part, { parent = null, translation = [0, 0, 0], rotation = identity, scale = unit, hidden = false } = {}) {
+    additions.push({ id, parent, translation, rotation, scale, asset: { id: localAssetId(part) }, ...(hidden ? { hidden } : {}) });
   }
   function strip(node, fields) {
     const { geometry, material, ...anchor } = node;
@@ -80,6 +92,28 @@ function planModel(folder, name, model, nodes, staticParts) {
         mount(node.id + '-kit', 'trooper-leg-' + i, { parent: node.id });
       } else strip(node);
     }
+  } else if (effectModels.includes(name)) {
+    if (name === 'first-person-carbine' || name === 'bridge-launcher') {
+      mount(name === 'first-person-carbine' ? 'carbine' : 'launcher', part,
+        { parent: 'weapon', translation: [0, -.52, 0], hidden: true });
+    } else if (name === 'drifting-smoke') {
+      smokeCards.forEach((_, i) => {
+        const id = 'smoke-card-' + i;
+        additions.push({ id, translation: [0, 0, 0], rotation: identity, scale: unit, hidden: true });
+        mount(id + '-sprite', part, { parent: id, translation: [0, -1, 0] });
+      });
+      additions.push({ id: 'smoke-emitter', translation: [.74, .105, -27.35], rotation: identity,
+        scale: [.21, .21, .21], geometry: 'cylinder', material: 'ink', hidden: true });
+      additions.push({ id: 'smoke-emitter-band', parent: 'smoke-emitter', translation: [0, -.08, 0],
+        rotation: identity, scale: [1.04, .2, 1.04], geometry: 'cylinder', material: 'glow' });
+    } else {
+      const kind = name.split('-')[0];
+      for (const { id } of nodes) if (/^shot-\d+$/.test(id)) {
+        const pose = `${id}-${kind}-pose`;
+        additions.push({ id: pose, translation: [0, 0, 0], rotation: identity, scale: unit, hidden: true });
+        mount(`${id}-${kind}`, part, { parent: pose, translation: [0, -.045, 0] });
+      }
+    }
   } else {
     const { mesh, anchor, children, fields, ...pose } = kit[name];
     if (mesh) {
@@ -111,7 +145,52 @@ async function getModel(folder, name, sharedTextures, signal) {
 
 export function loadBreakwaterAssets(recipe) {
   addLighting(recipe);
-  return new Map();
+  const assets = new Map();
+  const weaponMeshes = recipe.nodes.filter(node => node.parent === 'weapon' && node.geometry && !/^(left|right)-glove$/.test(node.id)).map(node => node.id);
+  const shotIds = recipe.nodes.filter(({ id }) => /^shot-\d+$/.test(id)).map(({ id }) => id);
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  assets.beforeRender = env => {
+    const { equipped, tracers, smoke } = env.state;
+    const weapon = equipped ? 'launcher' : 'carbine';
+    const hasWeapon = env.nodes.has(weapon);
+    for (const id of weaponMeshes) {
+      if (id === 'weapon-barrel') {
+        if (hasWeapon) env.scale(id, .0001);
+      } else env.hide(id, hasWeapon);
+    }
+    for (const id of ['carbine', 'launcher']) if (env.nodes.has(id)) env.hide(id, id !== weapon);
+
+    shotIds.forEach((id, i) => {
+      const shot = tracers[i];
+      const kind = shot?.enemy ? 'pale' : 'amber';
+      const pose = `${id}-${kind}-pose`;
+      for (const variant of projectileKinds) {
+        const node = `${id}-${variant}-pose`;
+        if (env.nodes.has(node)) env.hide(node, !shot || variant !== kind);
+      }
+      if (!shot || !env.nodes.has(pose)) return;
+      const [dx, dy, dz] = shot.b.map((value, axis) => value - shot.a[axis]);
+      const heading = Math.atan2(-dx, -dz) / 2;
+      const pitch = Math.atan2(dy, Math.hypot(dx, dz)) / 2;
+      const sy = Math.sin(heading), cy = Math.cos(heading), sx = Math.sin(pitch), cx = Math.cos(pitch);
+      env.set(pose, { translation: env.point(id), rotation: [cy * sx, sy * cx, -sy * sx, cy * cx] });
+      env.hide(id);
+    });
+
+    if (!env.nodes.has('smoke-emitter')) return;
+    env.hide('smoke');
+    env.hide('smoke-emitter', !smoke);
+    const age = SMOKE_SECONDS - smoke;
+    const fade = smoke ? Math.max(.0001, clamp(age * 4, 0, 1) * clamp(smoke, 0, 1)) : .0001;
+    smokeCards.forEach(([x, y, z, width, height, roll], i) => {
+      const rise = smoke && !reducedMotion.matches ? .10 * Math.sin(age * 1.5 + i) : 0;
+      const angle = Math.atan2(env.camera.eye[0] - x, env.camera.eye[2] - z) / 2;
+      const sy = Math.sin(angle), cy = Math.cos(angle), sz = Math.sin(roll / 2), cz = Math.cos(roll / 2);
+      env.set('smoke-card-' + i, { translation: [x, y + rise, z], scale: [fade * width, fade * height, fade],
+        rotation: [sy * sz, sy * cz, cy * sz, cy * cz] });
+    });
+  };
+  return assets;
 }
 
 function install(env, { assets, additions, replacements }) {
@@ -125,7 +204,8 @@ function install(env, { assets, additions, replacements }) {
     }
     ops.push({ type: 'remove-node', id }, { type: 'add-node', node });
   }
-  for (const node of additions) {
+  for (const { hidden, ...node } of additions) {
+    if (hidden) node.scale = node.scale.map(value => value * .0001);
     if (env.nodes.has(node.id)) ops.push({ type: 'set-node', id: node.id, asset: node.asset });
     else ops.push({ type: 'add-node', node });
   }
@@ -147,8 +227,8 @@ function install(env, { assets, additions, replacements }) {
     }
     throw error;
   }
-  for (const node of [...replacements.values(), ...additions]) {
-    env.nodes.set(node.id, structuredClone(node));
+  for (const { hidden, ...node } of [...replacements.values(), ...additions]) {
+    env.nodes.set(node.id, structuredClone(hidden ? { ...node, scale: node.scale.map(value => value * .0001) } : node));
     const base = structuredClone(node);
     if (/^zone-\d$/.test(node.id)) base.scale = unit;
     env.base.set(node.id, base);
@@ -169,6 +249,7 @@ async function streamModels(env, signal) {
   const firstScene = staticScenes[env.state.area + 1];
   const priorities = [['kit', 'capture-ring'], ['scenes', 'route'], ['scenes', firstScene],
     ...Object.keys(kit).filter(name => name !== 'capture-ring').map(name => ['kit', name]),
+    ...effectModels.map(name => ['kit', name]),
     ...staticScenes.slice(1).filter(name => name !== firstScene).map(name => ['scenes', name])];
   let staticParts = [];
   try {
