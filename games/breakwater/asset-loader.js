@@ -11,12 +11,12 @@ const staticScenes = ['route', 'market-square', 'tram-bridge', 'tower-yard'];
 const effectModels = ['first-person-carbine', 'bridge-launcher', 'amber-projectile', 'pale-projectile', 'drifting-smoke'];
 const projectileKinds = ['amber', 'pale'];
 const smokeCards = [
-  [-.70, .39, -27.74, .78, .55, -.15],
-  [ .66, .46, -27.65, .91, .66,  .10],
-  [-.36, .89, -27.94, .92, 1.04, .17],
-  [ .48, 1.03, -28.03, .84, 1.06, -.18],
-  [-.21, 1.47, -27.75, .73, .96, .30],
-  [ .24, 1.77, -27.80, .55, .82, -.21],
+  [ .40, .43, -27.54, .93, .57, -.16],
+  [ .01, .63, -27.67, 1.08, .75, .23],
+  [ .24, .88, -27.79, 1.14, .89, -.29],
+  [-.22, 1.07, -27.87, .98, .94, .31],
+  [ .13, 1.34, -27.70, .84, 1.02, -.12],
+  [-.09, 1.60, -27.76, .72, .93, .22],
 ];
 const kit = {
   'capture-ring': { anchor: /^zone-\d$/, fields: { rotation: identity, scale: unit } },
@@ -95,7 +95,7 @@ function planModel(folder, name, model, nodes, staticParts) {
   } else if (effectModels.includes(name)) {
     if (name === 'first-person-carbine' || name === 'bridge-launcher') {
       mount(name === 'first-person-carbine' ? 'carbine' : 'launcher', part,
-        { parent: 'weapon', translation: [0, -.52, 0], hidden: true });
+        { parent: 'weapon', translation: [0, name === 'bridge-launcher' ? -.24 : -.52, 0], hidden: true });
     } else if (name === 'drifting-smoke') {
       smokeCards.forEach((_, i) => {
         const id = 'smoke-card-' + i;

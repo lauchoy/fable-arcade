@@ -97,7 +97,8 @@ async function checkEffectFallback(browser, url) {
     assert.equal(response.status(), 404);
     assert.match(warning.text(), /glTF fetch failed \(404\)/);
     await ready(page);
-    await page.waitForFunction(() => window.__game.nodes.has('launcher'), null, { timeout: 60000 });
+    await page.waitForFunction(() => ['launcher', 'weapon-hands'].every(id => window.__game.nodes.has(id)),
+      null, { timeout: 60000 });
     const weapon = () => page.evaluate(() => {
       const { scene, renderer, nodes } = window.__game;
       return {
@@ -120,6 +121,10 @@ async function checkEffectFallback(browser, url) {
     await equip(true);
     const launcher = await weapon();
     assert.ok(launcher.launcherVisible && launcher.barrelScale < .01);
+    assert.ok(await page.evaluate(() => {
+      const { nodes } = window.__game;
+      return nodes.get('launcher').translation[1] > nodes.get('weapon-hands').translation[1];
+    }), 'the raised launcher leaves room for the support hand below the tube');
     await equip(false);
     assert.deepEqual(await weapon(), procedural);
     assert.deepEqual(await page.evaluate(() => ({
