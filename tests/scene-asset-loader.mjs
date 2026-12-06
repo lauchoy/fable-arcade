@@ -115,6 +115,11 @@ try {
       assert(spring.has('gardener') && spring.has('grass') && spring.has('seed'));
       assert(!spring.has('tree'), 'the unplanted seed must not show a tree');
       assert(spring.has('sea') && ![...spring.keys()].some(id => id.startsWith('shoal-')));
+      const water = await page.evaluate(id => {
+        const { parts } = window.__arcadeEnv.assets.get(`${id}:0`);
+        return parts.some(({ material }) => material.normalMap && material.emissiveMap && material.emission > 0);
+      }, spring.get('sea'));
+      assert(water, 'the water must keep its baked ripple normals and shadow-softening emissive map');
       const { skyTop, skyBottom } = await page.evaluate(() => window.__arcadeEnv.scene.environment);
       assert(skyTop[2] > 5 * skyTop[0] && skyBottom[0] > skyTop[0],
         'the in-game sky uses a deeper blue above a light horizon');
@@ -122,6 +127,7 @@ try {
       await page.waitForFunction(() => window.__arcadeEnv?.frame > 0, null, { timeout: 25000 });
       const winter = new Map(await current());
       assert.equal(winter.get('gardener'), spring.get('gardener'), 'the gardener mesh is reused');
+      assert.equal(winter.get('sea'), spring.get('sea'), 'the water mesh is reused');
       assert.notEqual(winter.get('grass'), spring.get('grass'), 'winter has a different cover');
       assert(winter.has('tree') && winter.has('snow-00') && !winter.has('seed'));
       assert.deepEqual(errors, [], 'the-seed: chapter states must render without errors');

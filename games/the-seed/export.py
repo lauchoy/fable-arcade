@@ -22,6 +22,7 @@ from mathutils import Quaternion
 OUTPUT = Path(__file__).resolve().parent / "models"
 Y_UP = Quaternion((1, 0, 0), -math.pi / 2)
 RESOLUTION = 1024
+WATER_BAKE_TILES = 3
 
 
 def slot(name, data):
@@ -126,6 +127,38 @@ def webp_textures(path, scratch):
                      + header + struct.pack("<I4s", len(out), b"BIN\0") + out)
 
 
+def periodize_water(data):
+    position = next(node for node in data.nodes if node.type == "NEW_GEOMETRY").outputs["Position"]
+    variation = [link.to_socket for link in position.links if link.to_node.type != "SEPXYZ"]
+    xy = data.nodes.new("ShaderNodeSeparateXYZ")
+    data.links.new(position, xy.inputs[0])
+
+    def scalar(op, a, b=0):
+        node = data.nodes.new("ShaderNodeMath")
+        node.operation = op
+        for socket, value in zip(node.inputs, (a, b)):
+            if isinstance(value, (float, int)):
+                socket.default_value = value
+            else:
+                data.links.new(value, socket)
+        return node.outputs[0]
+
+    radius = 10 * WATER_BAKE_TILES / math.tau
+    u, v = (scalar("DIVIDE", xy.outputs[axis], radius) for axis in ("X", "Y"))
+    ring = scalar("ADD", 1.5 * radius, scalar("MULTIPLY", radius, scalar("COSINE", v)))
+    wrapped = data.nodes.new("ShaderNodeCombineXYZ")
+    for socket, value in zip(wrapped.inputs, (
+        scalar("MULTIPLY", ring, scalar("COSINE", u)),
+        scalar("MULTIPLY", ring, scalar("SINE", u)),
+        scalar("MULTIPLY", radius, scalar("SINE", v)),
+    )):
+        data.links.new(value, socket)
+    for socket in variation:
+        data.links.new(wrapped.outputs[0], socket)
+    fade = data.nodes["Ocean distance fade"]
+    fade.inputs["To Min"].default_value = fade.inputs["To Max"].default_value = 1
+
+
 def export_mesh(source, key, path, root):
     scene = bpy.context.scene
     obj = bpy.data.objects.new(key, source.data.copy())
@@ -138,6 +171,9 @@ def export_mesh(source, key, path, root):
     mesh.to_mesh(obj.data)
     mesh.free()
     repeating = key.startswith("22-")
+    if repeating:
+        for vertex in obj.data.vertices:
+            vertex.co *= WATER_BAKE_TILES
     uv = obj.data.uv_layers.active.name
     target = uv
     if not repeating:
@@ -153,10 +189,8 @@ def export_mesh(source, key, path, root):
         material = original.copy()
         obj.data.materials[index] = material
         data = material.node_tree
-        if repeating and "Ocean render tiling" in data.nodes:
-            data.nodes["Ocean render tiling"].outputs[0].default_value = math.tau
-            detail = data.nodes["Ocean render detail"]
-            detail.inputs["To Min"].default_value = detail.inputs["To Max"].default_value = 1.0
+        if repeating:
+            periodize_water(data)
         if "Ground contact shading" in data.nodes:
             data.nodes["Ground contact shading"].inputs[0].default_value = 0
         shader = next(node for node in data.nodes if node.type == "BSDF_PRINCIPLED")
@@ -215,6 +249,10 @@ def export_mesh(source, key, path, root):
     if key.startswith(("09-", "11-", "14-")):
         data.links.new(data.nodes["Base"].outputs["Color"], shader.inputs["Emission Color"])
         shader.inputs["Emission Strength"].default_value = 0.11 if key.startswith("11-") else 0.045
+    if repeating:
+        data.links.new(data.nodes["Base"].outputs["Color"], shader.inputs["Emission Color"])
+        shader.inputs["Emission Strength"].default_value = 0.9
+        shader.inputs["IOR"].default_value = 1.333
     if key.startswith("21-"):
         shader.inputs["IOR"].default_value = 1.333
         shader.inputs["Transmission Weight"].default_value = 0.70
@@ -225,13 +263,16 @@ def export_mesh(source, key, path, root):
     if not repeating:
         obj.data.uv_layers.remove(obj.data.uv_layers[uv])
     else:
+        for vertex in obj.data.vertices:
+            vertex.co /= WATER_BAKE_TILES
         for loop in obj.data.uv_layers.active.data:
-            loop.uv *= source.scale.x
+            loop.uv *= source.scale.x / WATER_BAKE_TILES
     raw = root / "baked.glb"
     bpy.ops.export_scene.gltf(filepath=str(raw), use_selection=True, export_yup=True,
                               export_tangents=True, export_image_format="AUTO")
+    precision = ["-noq"] if repeating else ["-vpf", "-vp", "16", "-vt", "14"]
     subprocess.run(["npm", "exec", "--yes", "--package=gltfpack@1.3.0", "--", "gltfpack",
-                    "-gt", "-noq", "-i", str(raw), "-o", str(path)], check=True, cwd=OUTPUT)
+                    "-gt", *precision, "-i", str(raw), "-o", str(path)], check=True, cwd=OUTPUT)
     webp_textures(path, root)
     bpy.data.objects.remove(obj, do_unlink=True)
     bpy.data.orphans_purge(do_recursive=True)
