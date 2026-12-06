@@ -1,6 +1,6 @@
 import { createEnvironmentMap } from '../../assets/67js/hdri.js';
 import { boot } from '../shared/scene-runtime.js';
-import { loadAssets } from './asset-loader.js';
+import { createAssetLoader } from './asset-loader.js';
 import { begin, botCenter, bounds, clamp, enterRoom, eye, MAGAZINE, MAX_STARS, retry, ROOMS, step, view } from './fort-logic.js';
 
 const $ = id => document.getElementById(id);
@@ -345,9 +345,22 @@ function setup(e) {
   if (!e.auto && !e.frozen) ui.deploy.focus({ preventScroll: true });
 }
 
-boot('box-fort', setup, loadAssets).then(() => {
+const assetLoader = createAssetLoader();
+boot('box-fort', setup, assetLoader.prepare).then(e => {
   $('loading').hidden = true;
   if (!document.body.dataset.phase || document.body.dataset.phase === 'ready') $('deploy').focus({ preventScroll: true });
+  const controller = new AbortController();
+  const dispose = e.dispose;
+  window.addEventListener('pagehide', () => controller.abort(), { once: true });
+  e.dispose = () => { controller.abort(); dispose(); };
+  const update = e.update;
+  e.update = dt => {
+    e.update = update;
+    update(dt);
+    assetLoader.stream(e, controller.signal).catch(error => {
+      if (!controller.signal.aborted) console.warn('Box Fort: using procedural models', error);
+    });
+  };
 }).catch(error => {
   console.error(error);
   text($('load-message'), 'The 3D fort could not start. Try a browser or device with WebGL2, then open the game again.');
