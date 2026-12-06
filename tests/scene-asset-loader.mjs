@@ -107,6 +107,21 @@ try {
     assert.deepEqual(errors, [], `${id}: unexpected errors`);
     assert(info.frame > 0, `${id}: expected rendered frames`);
     assert.equal(info.error, null, `${id}: unexpected runtime error`);
+    if (id === 'the-seed') {
+      const current = () => page.evaluate(() => window.__arcadeEnv.scene.inspect().assets
+        .filter(({ parts }) => parts > 0)
+        .map(({ node, assetId }) => [node, assetId]));
+      const spring = new Map(await current());
+      assert(spring.has('gardener') && spring.has('grass') && spring.has('seed'));
+      assert(!spring.has('tree'), 'the unplanted seed must not show a tree');
+      await page.goto(`http://127.0.0.1:${PORT}/games/the-seed/index.html?t=36`);
+      await page.waitForFunction(() => window.__arcadeEnv?.frame > 0, null, { timeout: 25000 });
+      const winter = new Map(await current());
+      assert.equal(winter.get('gardener'), spring.get('gardener'), 'the gardener mesh is reused');
+      assert.notEqual(winter.get('grass'), spring.get('grass'), 'winter has a different cover');
+      assert(winter.has('tree') && winter.has('snow-00') && !winter.has('seed'));
+      assert.deepEqual(errors, [], 'the-seed: chapter states must render without errors');
+    }
     await page.close();
   }
 
@@ -214,7 +229,7 @@ try {
   assert.equal(result.disposedAfter2, 2);
   assert.match(result.invalidError || '', /^TypeError:/);
 
-  console.log('Scene asset loader tests passed: .glb MIME, 3 existing games unchanged, GLB decode/mount/transform/dispose via boot() callback & options.');
+  console.log('Scene asset loader tests passed: .glb MIME, 3 games including The Seed spring and winter, GLB decode/mount/transform/dispose via boot() callback & options.');
 } catch (err) {
   console.error(err, stderr);
   process.exitCode = 1;
