@@ -92,6 +92,8 @@ test('Comb keeps its polished scene and frame loop when a downgrade fails', asyn
       const { economizeCombScene } = await import('/games/comb/asset-loader.js');
       const { assets, renderer, scene } = window.__game;
       const recipe = scene.exportRecipe();
+      const honey = scene.parts.find(part => part.name === 'fill/0');
+      const caustic = scene.parts.find(part => part.name === 'lid/1');
       const priorAssets = new Map(assets);
       const ratio = renderer.pixelRatio;
       const size = [renderer.canvas.width, renderer.canvas.height];
@@ -118,6 +120,9 @@ test('Comb keeps its polished scene and frame loop when a downgrade fails', asyn
       const restoredRecipe = scene.exportRecipe();
       return {
         failure,
+        honeyBlend: honey?.material.alphaMode,
+        honeyGradient: Boolean(honey?.geometry.colors),
+        causticBlend: caustic?.material.alphaMode,
         restored: JSON.stringify(recipe) === JSON.stringify(restoredRecipe)
           && [...priorAssets].every(([id, asset]) => assets.get(id) === asset)
           && renderer.pixelRatio === ratio && renderer.canvas.width === size[0] && renderer.canvas.height === size[1],
@@ -134,8 +139,21 @@ test('Comb keeps its polished scene and frame loop when a downgrade fails', asyn
       || (window.__game.frame > frame + 2 && window.__game.scene.revision > revision), { frame: rollback.frame, revision }, wait);
     assert.equal(await page.evaluate(() => window.__game.error), undefined);
     assert.match(rollback.failure, /^WebGL replacement allocation failed/);
+    assert.equal(rollback.honeyBlend, 'blend');
+    assert.equal(rollback.honeyGradient, true);
+    assert.equal(rollback.causticBlend, 'add');
     assert.equal(rollback.restored, true);
     assert.equal(rollback.registered, true);
+    const economical = await page.evaluate(async () => {
+      const { economizeCombScene } = await import('/games/comb/asset-loader.js');
+      await economizeCombScene(window.__game);
+      const { parts } = window.__game.scene;
+      return {
+        honeyBlend: parts.find(part => part.name === 'fill/0').material.alphaMode,
+        caustic: parts.some(part => part.name === 'lid/1'),
+      };
+    });
+    assert.deepEqual(economical, { honeyBlend: 'opaque', caustic: false });
   } finally {
     await browser.close();
   }
