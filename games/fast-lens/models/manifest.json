@@ -137,18 +137,18 @@
   },
   "optical_ray_segment": {
     "file": "optical_ray_segment.glb",
-    "id": "78a0c6162a37da27340b1c1822d42b880b27f44d4fc01d9646f79a7d7e4271ae",
-    "bytes": 3736,
+    "id": "31b82e7a9c1bf7bf0681b263f025890fd386f04279ef1aa3d71c33faf198072e",
+    "bytes": 3372,
     "bounds": {
       "min": [
-        -0.53,
-        -1.55,
-        -1.55
+        -0.515,
+        -2.9,
+        -2.9
       ],
       "max": [
-        0.53,
-        1.55,
-        1.55
+        0.515,
+        2.9,
+        2.9
       ]
     }
   },
