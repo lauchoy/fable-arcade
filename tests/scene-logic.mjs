@@ -5,7 +5,7 @@ import { WALLS, startBoard, traceRiver, suggest, playMove, readRun } from '../ga
 import { moveCircle, circleBlocked, segmentBox } from '../games/shared/worlds.js';
 import { optics } from '../games/shared/optics.js';
 import tarnScene from '../games/tarn/scene.json' with { type: 'json' };
-import { POSITIONS, TARGETS, holdField, matchField, movePosition, peakScales, readSetup } from '../games/tarn/field.js';
+import { POSITIONS, TARGETS, createPeakField, holdField, matchField, movePosition, readSetup } from '../games/tarn/field.js';
 import { CLOSED_POSE, speakerPoseNodes, stepPose } from '../games/tarn/poses.js';
 import { PARTS, wave } from '../games/tarn/story.js';
 import '../games/breakwater/operation.test.mjs';
@@ -157,27 +157,40 @@ const profile = tarnScene.geometries.find(geometry => geometry.id === 'spike').p
 const peakHeight = Math.max(...profile.map(([, height]) => height));
 const apex = dome.translation[1] + dome.scale[1];
 const spikes = tarnScene.nodes.filter(node => node.id.startsWith('spike-'));
+const peakScales = createPeakField(spikes, dome, profile);
+const centerPeak = createPeakField([{ translation: [0, 0.88, 0] }], dome, profile);
+const uniformRatio = peakScales(100, 4, false)[0] / peakScales(100, 4, true)[0];
 for (const [position] of POSITIONS.entries()) {
-  const closed = peakScales(100, position, spikes, dome, profile, 0);
+  const closed = peakScales(100, position, false);
   for (const [i, { translation }] of spikes.entries()) {
     const [x, y, z] = translation;
     const tip = y + peakHeight * closed[i];
     const glass = dome.translation[1] + dome.scale[1] * Math.sqrt(1 - (x / dome.scale[0]) ** 2 - (z / dome.scale[2]) ** 2);
     assert(tip < apex && tip <= glass - 0.039, 'every closed tip clears the glass at full strength');
   }
+  let previous = peakScales(0, position, false);
+  for (let strength = 1; strength <= 100; strength++) {
+    const closed = peakScales(strength, position, false);
+    const open = peakScales(strength, position, true);
+    assert(closed.every((scale, i) => scale > previous[i]), 'every peak grows with strength');
+    assert(closed.every((scale, i) => Math.abs(scale / open[i] - uniformRatio) < 1e-12),
+      'closed mode applies the same factor to every peak, strength and magnet cell');
+    previous = closed;
+  }
 }
-assert(peakScales(100, 4, [{ translation: [0, 0.88, 0] }], dome, profile, 2)[0] > 1.9, 'an open dome keeps the original peak response');
-for (const lift of [0, 2]) {
-  const scales = peakScales(positionTarget.strength, positionTarget.position, spikes, dome, profile, lift);
+assert(centerPeak(100, 4, true)[0] > 1.9, 'an open dome keeps the original peak response');
+for (const open of [false, true]) {
+  const scales = peakScales(positionTarget.strength, positionTarget.position, open);
   assert.equal(spikes[scales.indexOf(Math.max(...scales))].id, 'spike-2', 'the tallest peak stays nearest the top-right magnet');
 }
-console.log('Tarn dome clearance passed: all nine magnet cells at maximum strength.');
+console.log('Tarn dome clearance and field response passed: all nine cells, monotonic growth and uniform falloff.');
 await loadAgentSceneModules(tarnScene);
 const speaker = createAgentScene(tarnScene);
 const layers = new Map(speakerPoseNodes(tarnScene.nodes).map(([node, layer]) => [node.id, layer]));
 const speakerNodes = tarnScene.nodes.filter(node => node.geometry && node.id !== 'studio-backdrop');
 const meshes = speaker.inspect({ ids: speakerNodes.map(node => node.id), limit: speakerNodes.length, includeBounds: true }).nodes;
 const floor = meshes.find(mesh => mesh.id === 'floor').bounds.max[1];
+const maxPeakHeight = peakHeight * centerPeak(100, 4, true)[0];
 function assertExploded(pose, label) {
   const intervals = { case: [], coil: [], fluid: [], dome: [] };
   for (const mesh of meshes) {
@@ -186,7 +199,7 @@ function assertExploded(pose, label) {
     const lift = pose[layer] ?? 0;
     const min = mesh.bounds.min[1] + lift;
     // The tallest possible full-strength peak bounds all positions and comparison states.
-    const max = mesh.id.startsWith('spike-') ? min + peakHeight * (0.11 + 100 * 0.018) : mesh.bounds.max[1] + lift;
+    const max = mesh.id.startsWith('spike-') ? min + maxPeakHeight : mesh.bounds.max[1] + lift;
     assert(min > floor + 0.01, `${label}: ${mesh.id} clears the floor`);
     intervals[layer].push([min, max]);
   }

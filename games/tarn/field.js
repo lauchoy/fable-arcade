@@ -32,25 +32,31 @@ export function holdField(elapsed, dt, match) {
   return match.strength === 'match' && match.position ? Math.min(HOLD_SECONDS, elapsed + dt) : 0;
 }
 
-export function peakScales(strength, position, spikes, dome, profile, lift) {
-  const x = position % 3 - 1, y = Math.floor(position / 3) - 1;
-  const mx = 0.55 * (x + y), mz = 0.55 * (y - x);
+const rawPeakScale = (strength, falloff) => 0.11 + strength * 0.018 * falloff;
+
+export function createPeakField(spikes, dome, profile) {
+  const falloffs = POSITIONS.map((_, position) => {
+    const x = position % 3 - 1, y = Math.floor(position / 3) - 1;
+    const mx = 0.55 * (x + y), mz = 0.55 * (y - x);
+    return spikes.map(({ translation: [px, , pz] }) => Math.exp(-1.3 * ((px - mx) ** 2 + (pz - mz) ** 2)));
+  });
   const [dx, dy, dz] = dome.translation;
   const [rx, ry, rz] = dome.scale;
-  let fieldScale = 1;
-  const scales = spikes.map(({ translation: [px, py, pz] }) => {
-    const distance = (px - mx) ** 2 + (pz - mz) ** 2;
-    const scale = 0.11 + strength * 0.018 * Math.exp(-distance * 1.3);
+  let closedScale = 1;
+  for (const [i, { translation: [px, py, pz] }] of spikes.entries()) {
+    const maxScale = rawPeakScale(100, Math.max(...falloffs.map(row => row[i])));
     const center = Math.hypot((px - dx) / rx, (pz - dz) / rz);
     for (const [radius, height] of profile) {
       if (height <= 0) continue;
       const edge = center + radius / Math.min(rx, rz);
-      const glass = dy + lift + ry * Math.sqrt(Math.max(0, 1 - edge ** 2));
-      fieldScale = Math.min(fieldScale, (glass - py - 0.04) / (height * scale));
+      const glass = dy + ry * Math.sqrt(Math.max(0, 1 - edge ** 2));
+      closedScale = Math.min(closedScale, (glass - py - 0.04) / (height * maxScale));
     }
-    return scale;
-  });
-  return scales.map(scale => scale * Math.max(0, fieldScale));
+  }
+  return (strength, position, open) => {
+    const scale = open ? 1 : Math.max(0, closedScale);
+    return falloffs[position].map(falloff => scale * rawPeakScale(strength, falloff));
+  };
 }
 
 export function readSetup(value, partCount) {

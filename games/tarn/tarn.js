@@ -1,4 +1,4 @@
-import { BAND_RADIUS, FINISHES, HOLD_SECONDS, POSITIONS, TARGETS, holdField, matchField, movePosition, peakScales, readSetup } from './field.js';
+import { BAND_RADIUS, FINISHES, HOLD_SECONDS, POSITIONS, TARGETS, createPeakField, holdField, matchField, movePosition, readSetup } from './field.js';
 import { CLOSED_POSE, speakerPoseNodes, stepPose } from './poses.js';
 import { PARTS, wave } from './story.js';
 
@@ -28,6 +28,7 @@ function speakerScene(e) {
   const spikes = nodes.filter(n => n.id.startsWith('spike-'));
   const dome = e.base.get('dome-glass');
   const profile = e.recipe.geometries.find(g => g.id === spikes[0].geometry).profile;
+  const peakScales = createPeakField(spikes, dome, profile);
   const moving = speakerPoseNodes(nodes);
   const base = e.recipe.camera;
   let pose = CLOSED_POSE, finish, lastField;
@@ -38,11 +39,11 @@ function speakerScene(e) {
     }
     const previous = pose;
     pose = stepPose(pose, part?.pose || CLOSED_POSE, dt, reduceMotion.matches);
-    const lift = pose.dome - pose.fluid;
-    const field = strength + ':' + position + ':' + lift;
+    const open = pose !== CLOSED_POSE;
+    const field = strength + ':' + position + ':' + open;
     if (field !== lastField) {
       lastField = field;
-      const scales = peakScales(strength, position, spikes, dome, profile, lift);
+      const scales = peakScales(strength, position, open);
       spikes.forEach(({ id }, i) => e.set(id, { scale: [1, scales[i], 1] }));
     }
     for (const [{ id, translation: [x, y, z] }, layer] of moving) {
