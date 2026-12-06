@@ -71,7 +71,7 @@ async function read(url) {
 export async function loadSeedAssets(recipe, { params }) {
   const start = seedStart(params);
   const assets = new Map();
-  const data = assets.seedPlacements = { names: [], states: {}, start, prefetch: null };
+  const data = assets.seedPlacements = { names: [], states: {}, failed: new Set(), start, prefetch: null };
   recipe.nodes = recipe.nodes.map(node => node.id === 'scene-player' ? node : {
     ...node, id: primitive(node.id), parent: node.parent ? primitive(node.parent) : null
   });
@@ -138,11 +138,10 @@ export async function loadSeedAssets(recipe, { params }) {
   return assets;
 }
 
-function reserveSwapMemory({ renderer, assets, nodes }, placements) {
+function reserveSwapMemory({ renderer, assets }, changes) {
   const newGeometry = new Set();
   let instances = 0;
-  for (const [name, { asset }] of Object.entries(placements)) {
-    if (nodes.get(name).asset?.id === asset.id) continue;
+  for (const [, { asset }] of changes) {
     for (const { geometry } of assets.get(`${asset.id}:0`).parts) {
       newGeometry.add(geometry);
       instances++;
@@ -164,21 +163,73 @@ function reserveSwapMemory({ renderer, assets, nodes }, placements) {
   finally { renderer.memoryBudgetMiB = budget; }
 }
 
+const unmounted = { asset: empty, scale: hidden };
+
+function swapModels(e, changes) {
+  if (!changes.length) return;
+  const { scene, renderer, nodes } = e;
+  const { failed } = e.assets.seedPlacements;
+  changes = changes.map(([id, next]) => [id, failed.has(next.asset.id) ? unmounted : next])
+    .filter(([id, next]) => nodes.get(id).asset.id !== next.asset.id);
+  if (!changes.length) return;
+  const previous = changes.map(([id]) => {
+    const { asset, translation, rotation, scale } = nodes.get(id);
+    return [id, { asset, translation, rotation, scale }];
+  });
+  const apply = updates => {
+    const topology = scene.topologyRevision;
+    scene.apply(updates.map(([id, fields]) => ({ type: 'set-node', id, ...fields })), { expectedRevision: scene.revision });
+    if (scene.topologyRevision !== topology) renderer.replaceParts(scene.parts);
+  };
+  const revision = scene.revision;
+  try {
+    reserveSwapMemory(e, changes);
+    apply(changes);
+  } catch (error) {
+    // Restore the renderer to the rolled-back scene's part identities before continuing.
+    if (scene.revision !== revision) {
+      reserveSwapMemory(e, previous);
+      apply(previous);
+    }
+    const groups = new Map();
+    for (const change of changes) {
+      const { id } = change[1].asset;
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push(change);
+    }
+    if (groups.size > 1) {
+      const batches = [...groups.values()];
+      const middle = Math.floor(batches.length / 2);
+      swapModels(e, batches.slice(0, middle).flat());
+      swapModels(e, batches.slice(middle).flat());
+    } else {
+      const [[id, { asset }]] = changes;
+      if (asset.id === empty.id) throw error;
+      failed.add(asset.id);
+      console.warn(`Using a procedural fallback for ${id}:`, error.message);
+      swapModels(e, e.assets.seedPlacements.names.filter(name => nodes.get(name).asset.id === asset.id
+        || changes.some(([changed]) => changed === name)).map(name => [name, unmounted]));
+    }
+    return;
+  }
+  for (const [id, fields] of changes) Object.assign(nodes.get(id), fields);
+}
+
 export function stageSeedAssets(e, { chapter, choice }) {
   const { names } = e.assets.seedPlacements;
-  const placements = readyPlacements(e.assets, { chapter, choice });
-  reserveSwapMemory(e, placements);
-  for (const name of names) {
-    const placement = placements[name];
-    if (placement) e.set(name, placement);
-    else e.set(name, { asset: empty, scale: hidden });
-  }
+  const page = { chapter, choice };
+  const wanted = readyPlacements(e.assets, page);
+  swapModels(e, names.map(id => [id, wanted[id] ?? unmounted]));
+  const placements = readyPlacements(e.assets, page);
+  for (const [id, placement] of Object.entries(placements)) e.set(id, placement);
   return { ...placements, ...stagePrimitives(e, { chapter, choice }, new Set(Object.keys(placements))) };
 }
 
 function readyPlacements(assets, page) {
   const placements = assets.seedPlacements.states[stateKey(page)] ?? {};
-  return Object.fromEntries(Object.entries(placements).filter(([, { asset }]) => assets.has(`${asset.id}:0`)));
+  const { failed } = assets.seedPlacements;
+  return Object.fromEntries(Object.entries(placements).filter(([, { asset }]) =>
+    !failed.has(asset.id) && assets.has(`${asset.id}:0`)));
 }
 
 export function seedAssetCount(assets, page) {

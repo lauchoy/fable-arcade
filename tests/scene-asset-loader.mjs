@@ -210,6 +210,55 @@ try {
   }
   console.log('The Seed: 404 and invalid/missing manifests fall back, Spring loads first, and delayed Summer models preserve the chosen state.');
 
+  const failedSeed = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  try {
+    await failedSeed.route(`**/the-seed/models/${missing}.glb`, route => route.fulfill({
+      contentType: 'model/gltf-binary', body: Buffer.from('glTF')
+    }));
+    await failedSeed.goto(seedUrl);
+    await failedSeed.waitForFunction(() => window.__arcadeEnv?.frame > 2);
+    assert(await failedSeed.evaluate(() => {
+      const { scene, nodes } = window.__arcadeEnv;
+      return nodes.get('primitive-gardener').scale[0] === 1
+        && !scene.inspect().assets.some(({ node, parts }) => node === 'gardener' && parts > 0);
+    }), 'the corrupt GLB leaves the gardener procedural');
+
+    const turf = manifest.files[manifest.states['0:1'].grass.model];
+    await failedSeed.evaluate(id => {
+      const { assets, renderer, scene } = window.__arcadeEnv;
+      if (!assets.has(`${id}:0`)) throw Error('Mount test requires a decoded turf model');
+      const replaceParts = renderer.replaceParts.bind(renderer);
+      window.seedMountThrows = 0;
+      renderer.replaceParts = parts => {
+        const result = replaceParts(parts);
+        if (scene.inspect().assets.some(asset => asset.node === 'grass' && asset.assetId === id)) {
+          window.seedMountThrows++;
+          throw Error('Injected failure after renderer part replacement');
+        }
+        return result;
+      };
+    }, turf);
+    await failedSeed.getByRole('button', { name: 'Plant under leaves' }).click();
+    const frame = await failedSeed.evaluate(() => window.__arcadeEnv.frame);
+    await failedSeed.waitForFunction(n => window.__arcadeEnv.error || window.__arcadeEnv.frame > n + 2, frame);
+    const result = await failedSeed.evaluate(() => {
+      const { scene, nodes, error } = window.__arcadeEnv;
+      const mounted = new Set(scene.inspect().assets.filter(({ parts }) => parts > 0).map(({ node }) => node));
+      return {
+        throws: window.seedMountThrows,
+        error,
+        proceduralTurf: !mounted.has('grass') && nodes.get('primitive-grass').scale[0] > 1,
+        healthyModels: mounted.has('tree') && mounted.has('planting-leaf-00') && mounted.has('island')
+      };
+    });
+    assert(result.throws > 0, 'the renderer must attempt to mount the decoded model');
+    assert.equal(result.error, undefined);
+    assert(result.proceduralTurf && result.healthyModels, 'only the model that failed to mount falls back');
+    console.log('The Seed: corrupt GLB and decoded-model mount failures stay procedural; healthy models mount and frames continue.');
+  } finally {
+    await failedSeed.close();
+  }
+
   const largeSeed = await browser.newPage({ viewport: { width: 2560, height: 1440 } });
   try {
     await largeSeed.goto(seedUrl);

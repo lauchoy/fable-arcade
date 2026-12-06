@@ -170,10 +170,10 @@ function theSeed(e) {
   }
 
   function stagePage(page) {
-    assetCount = seedAssetCount(e.assets, page);
     effects = Object.entries(stageSeedAssets(e, page)).filter(([id]) =>
       id.startsWith('water-') || id.startsWith('primitive-snow-')
       || (page.chapter === 3 && page.choice === null && /^snow-\d+$/.test(id)));
+    assetCount = seedAssetCount(e.assets, page);
   }
 
   if (s.bookmark.cleared) e.done = true;
