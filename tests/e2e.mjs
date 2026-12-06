@@ -8,6 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
 import { tarnFallback, tarnPlaythrough } from './tarn-playthrough.mjs';
+import { playBreakwater } from '../games/breakwater/playtest.mjs';
 import { playBoxFort } from './box-fort.mjs';
 import { checkPinballVariants, playPinball } from '../games/under-the-glass/playthrough.mjs';
 import { checkCombRecords, playComb } from './comb-playthrough.mjs';
@@ -1045,6 +1046,11 @@ try {
     for (const run of tarn) console.log(run.id + ': ' + (run.completed ? 'PASS' : 'FAIL: ' + run.errors.join('; ')));
   }
   if (!mobileOnly && SELECTED.some(g => g.id === 'box-fort')) await playBoxFort(browser, BASE, SHOTS);
+  if (!mobileOnly && SELECTED.some(game => game.id === 'breakwater')) {
+    const run = await playBreakwater(browser, BASE, SHOTS, process.env.E2E_BREAKWATER_RECORD === '1');
+    console.log('Breakwater operation (desktop + 390px): ' + (run.completed ? 'PASS' : run.errors.join('\n')));
+    results.push(run);
+  }
   if (SELECTED.some(g => g.id === 'fast-lens')) {
     const lens = await fastLensPlaythroughTest(browser);
     console.log('Fast Lens section presets and keyboard/touch playthroughs: ' + (lens.completed ? 'PASS' : lens.errors.join('; ')));

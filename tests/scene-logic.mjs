@@ -8,6 +8,7 @@ import tarnScene from '../games/tarn/scene.json' with { type: 'json' };
 import { POSITIONS, TARGETS, holdField, matchField, movePosition, peakScales, readSetup } from '../games/tarn/field.js';
 import { CLOSED_POSE, speakerPoseNodes, stepPose } from '../games/tarn/poses.js';
 import { PARTS, wave } from '../games/tarn/story.js';
+import '../games/breakwater/operation.test.mjs';
 import { ROUNDS, advanceRange, aimFor, createRange, launch, prizeFor, runStats, startRound } from '../games/cork-gallery/range.js';
 import { aimPour, CLEAN_LIMIT, inMouth, landing, newPour, RECIPES, recipeRecord, tickPour } from '../games/comb/pour.js';
 import {
