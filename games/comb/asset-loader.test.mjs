@@ -49,7 +49,9 @@ test('Comb stays playable when one GLB is missing and another fails to mount', a
     floorGate.resolve();
     await page.waitForFunction(() => {
       const game = window.__game;
-      return window.testMountFailure && game.frame > window.testMountFailure.frame + 1 && game.assets.size === 10;
+      const caustic = game.scene.exportRecipe().nodes.find(node => node.id === 'caustic-pool');
+      return window.testMountFailure && game.frame > window.testMountFailure.frame + 1
+        && game.assets.size - Number(Boolean(caustic.asset)) === 10;
     }, null, wait);
 
     const aim = await page.evaluate(() => window.__game.state.aim);
@@ -87,14 +89,18 @@ test('Comb keeps its polished scene and frame loop when a downgrade fails', asyn
     const base = process.env.COMB_TEST_URL || 'http://127.0.0.1:8080';
     await page.goto(new URL('/games/comb/index.html?t=0', base).href);
     const wait = { timeout: 30000, polling: 150 };
-    await page.waitForFunction(() => window.__game?.frame > 0 && window.__game.assets.size === 12, null, wait);
+    await page.waitForFunction(() => window.__game?.frame > 0 && window.__game.assets.size === 13, null, wait);
+    const poolWidth = () => window.__game.scene.parts.find(part => part.name === 'caustic-pool/0').matrix[0];
+    const emptyWidth = await page.evaluate(poolWidth);
+    await page.evaluate(() => { window.__game.state.fill = 0.65; });
+    await page.waitForFunction(width => window.__game.scene.parts.find(part => part.name === 'caustic-pool/0').matrix[0] > width, emptyWidth, wait);
     const rollback = await page.evaluate(async () => {
       const { economizeCombScene } = await import('/games/comb/asset-loader.js');
       const { assets, renderer, scene } = window.__game;
       const recipe = scene.exportRecipe();
       const honey = scene.parts.find(part => part.name === 'fill/0');
-      const caustic = scene.parts.find(part => part.name === 'lid/1');
-      const contact = scene.parts.find(part => part.name === 'lid/2');
+      const caustic = scene.parts.find(part => part.name === 'caustic-pool/0');
+      const contact = scene.parts.find(part => part.name === 'lid/1');
       const glass = scene.parts.find(part => part.name === 'vessel/0');
       const priorAssets = new Map(assets);
       const ratio = renderer.pixelRatio;
@@ -124,6 +130,7 @@ test('Comb keeps its polished scene and frame loop when a downgrade fails', asyn
         failure,
         honeyBlend: honey?.material.alphaMode,
         honeyGradient: Boolean(honey?.geometry.colors),
+        honeyOpacityMap: Boolean(honey?.material.map),
         causticBlend: caustic?.material.alphaMode,
         contactBlend: contact?.material.alphaMode,
         glassSheen: glass?.material.sheenColor?.some(channel => channel > 0),
@@ -145,6 +152,7 @@ test('Comb keeps its polished scene and frame loop when a downgrade fails', asyn
     assert.match(rollback.failure, /^WebGL replacement allocation failed/);
     assert.equal(rollback.honeyBlend, 'blend');
     assert.equal(rollback.honeyGradient, true);
+    assert.equal(rollback.honeyOpacityMap, true);
     assert.equal(rollback.causticBlend, 'add');
     assert.equal(rollback.contactBlend, 'blend');
     assert.equal(rollback.glassSheen, true);
@@ -156,8 +164,8 @@ test('Comb keeps its polished scene and frame loop when a downgrade fails', asyn
       const { parts } = window.__game.scene;
       return {
         honeyBlend: parts.find(part => part.name === 'fill/0').material.alphaMode,
-        caustic: parts.some(part => part.name === 'lid/1'),
-        contact: parts.some(part => part.name === 'lid/2'),
+        caustic: parts.some(part => part.name === 'caustic-pool/0'),
+        contact: parts.some(part => part.name === 'lid/1'),
       };
     });
     assert.deepEqual(economical, { honeyBlend: 'opaque', caustic: false, contact: false });

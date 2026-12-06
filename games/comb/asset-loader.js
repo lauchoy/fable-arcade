@@ -17,6 +17,8 @@ const glassParts = new Set(['jar', 'bead']);
 const economicalGlass = { transmission: 0, alphaMode: 'blend', opacity: 0.12, roughness: 0.08 };
 const economicalEffects = { ambientOcclusion: 0, bloom: { strength: 0 } };
 const causticName = 'Jar caustic';
+const causticNode = 'caustic-pool';
+const causticKey = assetId(causticNode) + ':0';
 const contactName = 'Jar contact shadow';
 const opaqueHoney = { transmission: 0, alphaMode: 'opaque', opacity: 1, roughness: 0.05, clearcoat: 0.55, clearcoatRoughness: 0.05 };
 
@@ -51,6 +53,7 @@ function alignDipper(model, node) {
 }
 
 export function prepareCombAssets(recipe) {
+  recipe.nodes.push({ id: causticNode, translation: [0, 0.0325, 0], scale: [0.15, 1, 0.15] });
   Object.assign(recipe.materials.find(material => material.id === 'liquid'), {
     tag: 'surface', transmission: 0,
   });
@@ -70,11 +73,40 @@ function honeyGradient(geometry) {
   for (let i = 0; i < positions.length; i += 3) {
     const height = Math.max(0, Math.min(1, positions[i + 1] + 0.5));
     const radius = Math.hypot(positions[i], positions[i + 2]);
-    const rim = height ** 6 * Math.min(1, radius ** 5);
-    colors.set([0.36 + 0.43 * height + 0.21 * rim, 0.21 + 0.43 * height + 0.32 * rim,
-      0.15 + 0.35 * height + 0.32 * rim], i);
+    const edge = Math.min(1, radius ** 5);
+    const light = Math.max(1 - height, edge);
+    colors.set([0.79 + 0.21 * light, 0.68 + 0.32 * light, 0.45 + 0.50 * light], i);
   }
   return { ...geometry, colors };
+}
+
+function honeyOpacityMap() {
+  const image = document.createElement('canvas');
+  image.width = 4;
+  image.height = 128;
+  const ctx = image.getContext('2d');
+  const gradient = ctx.createLinearGradient(0, 0, 0, image.height);
+  // The Blender fill unwrap runs from the center of the meniscus to the base.
+  for (const [v, opacity] of [[0, 0.68], [0.23, 0.64], [0.31, 0.37], [0.43, 0.69], [0.64, 0.72], [0.78, 0.49], [1, 0.43]]) {
+    gradient.addColorStop(v, `rgba(255, 255, 255, ${opacity})`);
+  }
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, image.width, image.height);
+  return { image, colorSpace: 'linear', wrapS: 33071, wrapT: 33071, minFilter: 9987, magFilter: 9729 };
+}
+
+export function updateCombCaustic(env, fill) {
+  if (!env.assets.has(causticKey)) return;
+  const radius = 0.16 + 0.78 * Math.sqrt(fill);
+  env.set(causticNode, { scale: [radius, 1, radius * 0.9] });
+}
+
+export function offsetCombLabel(renderer) {
+  const applyAlphaState = renderer.applyAlphaState;
+  renderer.applyAlphaState = function (batch, colorPass) {
+    applyAlphaState.call(this, batch, colorPass);
+    if (colorPass && batch.parts[0].name === 'label/0') this.applyDepthRank(16);
+  };
 }
 
 function trayDecal(name, matrix, alphaMode, opacity, stops) {
@@ -101,24 +133,30 @@ function trayDecal(name, matrix, alphaMode, opacity, stops) {
   };
 }
 
-function trayLighting() {
-  return [
-    trayDecal(causticName, [0.36, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.42, 0, 0.13, 0.025, -0.21, 1], 'add', 0.30, [
-      [0, 'rgba(255, 220, 145, 0.42)'], [0.38, 'rgba(255, 220, 145, 0.33)'],
-      [0.72, 'rgba(255, 220, 145, 0.12)'], [1, 'rgba(255, 220, 145, 0)'],
-    ]),
-    trayDecal(contactName, [0.43, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.58, 0, 0, 0.018, 0, 1], 'blend', 0.36, [
-      [0, 'rgba(63, 42, 23, 0.76)'], [0.48, 'rgba(63, 42, 23, 0.66)'],
-      [0.75, 'rgba(63, 42, 23, 0.28)'], [1, 'rgba(63, 42, 23, 0)'],
-    ]),
-  ];
+function trayContact() {
+  return trayDecal(contactName, [0.43, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.58, 0, 0, 0.018, 0, 1], 'blend', 0.36, [
+    [0, 'rgba(63, 42, 23, 0.76)'], [0.48, 'rgba(63, 42, 23, 0.66)'],
+    [0.75, 'rgba(63, 42, 23, 0.28)'], [1, 'rgba(63, 42, 23, 0)'],
+  ]);
+}
+
+function mountJarCaustic(env) {
+  const pool = trayDecal(causticName, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 'add', 0.37, [
+    [0, 'rgba(255, 197, 94, 0.60)'], [0.34, 'rgba(255, 206, 113, 0.43)'],
+    [0.72, 'rgba(255, 217, 136, 0.15)'], [1, 'rgba(255, 217, 136, 0)'],
+  ]);
+  try {
+    mountModel(env, assetId(causticNode), { parts: [pool] }, [causticNode], causticNode);
+  } catch (error) {
+    console.warn('Comb: could not mount the jar caustic.', error);
+  }
 }
 
 function glassBase(geometry) {
   const colors = new Float32Array(geometry.positions.length);
   for (let i = 0; i < colors.length; i += 3) {
     const base = Math.max(0, 1 - geometry.positions[i + 1] / 0.2);
-    colors.set([1 - 0.50 * base, 1 - 0.40 * base, 1 - 0.30 * base], i);
+    colors.set([1 - 0.31 * base, 1 - 0.34 * base, 1 - 0.39 * base], i);
   }
   return { ...geometry, colors };
 }
@@ -128,29 +166,33 @@ function styleModel(model, part, node, economical) {
   const asset = { ...aligned, parts: aligned.parts.map(mesh => {
     const material = { ...mesh.material };
     if (part === 'jar' && !economical) {
-      Object.assign(material, { color: [0.82, 0.85, 0.83], transmission: 0, alphaMode: 'blend',
+      Object.assign(material, { color: [0.89, 0.88, 0.86], transmission: 0, alphaMode: 'blend',
         opacity: 0.21, doubleSided: false, roughness: 0.075, clearcoat: 1, clearcoatRoughness: 0.05,
-        specular: 1.35, sheenColor: [0.60, 0.61, 0.58], sheenRoughness: 0.34 });
+        specular: 1.3, specularColor: [1, 0.98, 0.94], sheenColor: [0.66, 0.64, 0.60], sheenRoughness: 0.34 });
     } else if (part === 'bead') {
       Object.assign(material, { transmission: 1, thickness: 0.01, roughness: 0.05, ior: 1.5 });
     } else if (part === 'fill') {
       Object.assign(material, opaqueHoney, !economical && {
-        color: [0.91, 0.46, 0.105], alphaMode: 'blend', opacity: 0.79,
-        emissiveColor: [0.15, 0.028, 0.001], emission: 0.22,
+        color: [0.99, 0.65, 0.23], alphaMode: 'blend', opacity: 0.85, map: honeyOpacityMap(),
+        emissiveColor: [0.18, 0.095, 0.015], emission: 0.16,
       });
+    } else if (part === 'thread' && !economical) {
+      Object.assign(material, { color: [0.94, 0.46, 0.095], transmission: 0, alphaMode: 'blend',
+        opacity: 0.75, roughness: 0.055, clearcoat: 0.55, clearcoatRoughness: 0.05 });
     }
-    if (part === 'rim') Object.assign(material, { color: [0.74, 0.76, 0.73], metallic: 0.35,
-      roughness: 0.21, alphaMode: 'blend', opacity: 0.48 });
+    if (part === 'rim') Object.assign(material, { color: [0.94, 0.93, 0.91], metallic: 0.42,
+      specularColor: [1, 0.98, 0.95], emissiveColor: [1, 0.98, 0.94], emission: 0.15,
+      roughness: 0.16, alphaMode: 'blend', opacity: 0.55 });
     if (part === 'floor' || part === 'backdrop') Object.assign(material, {
       emissiveColor: [1, 0.77, 0.55], emission: part === 'backdrop' ? 0.14 : 0.09,
     });
-    const castShadow = part === 'dipper' || (!smallParts.has(part) && !['jar', 'rim', 'fill'].includes(part) && mesh.castShadow);
+    const castShadow = part === 'dipper' || (!smallParts.has(part) && !['jar', 'rim', 'fill', 'label'].includes(part) && mesh.castShadow);
     let { geometry } = mesh;
     if (part === 'jar' && !economical) geometry = glassBase(geometry);
     if (part === 'fill' && !economical) geometry = honeyGradient(geometry);
     return { ...mesh, geometry, material, castShadow };
   }) };
-  if (part === 'tray' && !economical) asset.parts.push(...trayLighting());
+  if (part === 'tray' && !economical) asset.parts.push(trayContact());
   return economical ? economizeModel(asset, part) : asset;
 }
 
@@ -162,6 +204,8 @@ function economizeModel(asset, part) {
     if (part === 'fill') Object.assign(material, opaqueHoney, {
       color: [0.88, 0.47, 0.065], emission: 0,
     });
+    if (part === 'fill') delete material.map;
+    if (part === 'thread') Object.assign(material, { alphaMode: 'opaque', opacity: 1, clearcoat: 0 });
     delete material.normalMap;
     return { ...mesh, material, castShadow: false };
   }) };
@@ -194,6 +238,10 @@ export async function economizeCombScene(env) {
     }
   }
   const { scene, renderer } = env;
+  if (env.assets.has(causticKey)) {
+    ops.push({ type: 'remove-node', id: causticNode },
+      { type: 'add-node', node: env.nodes.get(causticNode) });
+  }
   const revision = scene.revision;
   const checkpoint = scene.checkpoint();
   const ratio = renderer.pixelRatio;
@@ -218,6 +266,7 @@ export async function economizeCombScene(env) {
     scene.releaseCheckpoint(checkpoint);
   }
   for (const node of procedural) node.castShadow = false;
+  env.assets.delete(causticKey);
 }
 
 function replaceNodes(env, nodes) {
@@ -282,6 +331,7 @@ export async function streamCombAssets(env, isEconomical) {
         const asset = styleModel(model, part, env.base.get(nodes[0]), isEconomical());
         if (!asset.parts.length) throw new Error('The model has no drawable meshes.');
         mountModel(env, assetId(part), asset, nodes, part);
+        if (part === 'tray' && !isEconomical()) mountJarCaustic(env);
       } catch (error) {
         model?.dispose();
         if (!signal.aborted) console.warn(`Comb: using procedural ${part}.`, error);

@@ -1,4 +1,5 @@
 import { clamp } from '../shared/scene-runtime.js';
+import { updateCombCaustic } from './asset-loader.js';
 import { aimPour, CLEAN_LIMIT, inMouth, landing, LIMIT, newPour, RECIPES, recipeRecord, STEP, tickPour } from './pour.js';
 
 const byId = id => document.getElementById(id);
@@ -216,6 +217,7 @@ export function comb(e) {
     const fill = inspecting ? 1 : s.fill;
     const x = inspecting ? 0 : s.aim;
     const height = fill * 1.52;
+    updateCombCaustic(e, fill);
     e.set('fill', { translation: [0, 0.23 + height / 2, 0], scale: [0.80, Math.max(0.001, height), 0.80] });
     e.set('dipper', { translation: [x + 0.3, 4.05, 0] });
     for (let i = 0; i < 5; i++) e.set('dipper-ring-' + i, { translation: [x, 3.7 + i * 0.1, 0] });
