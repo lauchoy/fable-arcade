@@ -20,10 +20,9 @@ const BRASS_RINGS = new Set([0, 4, 8]);
 const GRIP_COVERED_RINGS = new Set([5, 6, 7]);
 const GRIP_CENTER = 0.12;
 
-// First-view models visible immediately on the assembled optical bench + optical train;
-// section-only models (iris blades, ray segments) stream in the background unless the URL
-// requests a frozen or section view.
-const FIRST_VIEW_KEYS = [
+// All 12 models are decoded in parallel with per-model procedural fallback and mounted
+// by shared games/shared/scene-runtime.js boot() -> createAgentScene().
+const MODEL_KEYS = [
   'barrel_ring_aluminum',
   'barrel_ring_brass',
   'focus_grip_ring',
@@ -37,7 +36,6 @@ const FIRST_VIEW_KEYS = [
   'optical_bench_floor',
   'studio_backdrop',
 ];
-const BACKGROUND_KEYS = [];
 
 const half = (bounds, axis) => (bounds.max[axis] - bounds.min[axis]) / 2;
 
@@ -55,30 +53,35 @@ function applyStudioLighting(recipe) {
     ...recipe.environment,
     setup: 'studio',
     viewTransform: 'agx',
-    environmentIntensity: 1.75,
-    environmentRotation: 2.2,
+    environmentIntensity: 0,
+    environmentRotation: 1.8,
+    specularAntiAliasing: 3.5,
+    objectReflections: false,
     daylight: 0,
-    lightDirection: [-3.5, 5.8, 5.2],
-    keyColor: [1.0, 0.96, 0.92],
-    keyIntensity: 2.1,
-    fillIntensity: 0.92,
-    ambientIntensity: 1.05,
+    lightDirection: [-3.8, 5.2, 4.8],
+    keyColor: [1.0, 0.96, 0.90],
+    keyIntensity: 4.4,
+    fillIntensity: 0,
+    ambientIntensity: 0,
     skyTop: [0.64, 0.62, 0.60],
     skyBottom: [0.46, 0.45, 0.44],
     fogColor: [0.42, 0.42, 0.42],
     fogDensity: null,
     areaLights: [
-      { position: [-3.8, 5.6, 5.2], direction: [0.45, -0.55, -0.68], width: 5.0, height: 3.8, color: [1.0, 0.97, 0.93], intensity: 18 },
-      { position: [0.0, 5.4, -2.2], direction: [0.0, -0.92, 0.38], width: 7.5, height: 2.4, color: [0.99, 0.98, 0.96], intensity: 14 },
-      { position: [4.8, 3.0, 4.6], direction: [-0.62, -0.35, -0.70], width: 4.5, height: 3.2, color: [1.0, 0.97, 0.94], intensity: 12 },
+      { position: [-4.2, 5.4, 5.0], direction: [0.48, -0.54, -0.68], width: 5.5, height: 4.0, color: [1.0, 0.96, 0.90], intensity: 60 },
+      { position: [0.0, 5.8, -1.5], direction: [0.0, -0.95, 0.30], width: 8.5, height: 3.6, color: [1.0, 0.98, 0.95], intensity: 38 },
+      { position: [5.2, 3.2, 4.4], direction: [-0.65, -0.35, -0.68], width: 4.5, height: 3.5, color: [1.0, 0.96, 0.92], intensity: 18 },
+      { position: [0.0, 2.2, 6.8], direction: [0.0, -0.15, -0.98], width: 6.5, height: 3.2, color: [1.0, 0.97, 0.93], intensity: 22 },
+      { position: [0.0, 2.0, -6.0], direction: [0.0, -0.1, 0.99], width: 7.5, height: 3.5, color: [0.98, 0.97, 0.95], intensity: 16 },
     ],
   };
   recipe.effects = {
     ...recipe.effects,
-    exposure: 1.65,
-    vignette: 0.05,
-    ambientOcclusion: 0.14,
-    bloom: { strength: 0.04, threshold: 1.5, radius: 0.5 },
+    exposure: 1.82,
+    temperature: 0.08,
+    vignette: 0.10,
+    ambientOcclusion: 0.22,
+    bloom: { strength: 0.06, threshold: 0.95, radius: 0.50 },
   };
   // Replace the stand-in liquid glass material with neutral clear blend glass so any procedural
   // fallback element never triggers the cyan liquid-shader refraction pass.
@@ -118,14 +121,15 @@ function swapNodeFields(node, models, loaded) {
     return { model: models.optical_bench_floor, fields: { translation: [0, -0.004, 0], rotation: IDENTITY, scale: [1.9, 1, 1.5] } };
   }
   if (id === 'studio-backdrop' && loaded.has('studio_backdrop')) {
-    return { model: models.studio_backdrop, fields: { translation: [0, -0.012, -5.8], rotation: IDENTITY, scale: [2.2, 1.5, 1.5] } };
+    return { model: models.studio_backdrop, fields: { translation: [0, -0.012, -12.5], rotation: IDENTITY, scale: [3.6, 2.2, 1.5] } };
   }
   if (id === 'lens-name' && loaded.has('lens_nameplate')) {
     return { model: models.lens_nameplate, fields: { translation: [0, 0, 1.55], rotation: IDENTITY, scale: [1, 1, 1] } };
   }
   if (id.startsWith('barrel-ring-')) {
-    const key = BRASS_RINGS.has(Number(id.slice(12))) ? 'barrel_ring_brass' : 'barrel_ring_aluminum';
-    if (loaded.has(key)) return { model: models[key], fields: { rotation: IDENTITY, scale: [1, 1, 1] } };
+    const isBrass = BRASS_RINGS.has(Number(id.slice(12)));
+    const key = isBrass ? 'barrel_ring_brass' : 'barrel_ring_aluminum';
+    if (loaded.has(key)) return { model: models[key], fields: { rotation: IDENTITY, scale: [1, isBrass ? 1.22 : 1.045, 1] } };
   }
   if (id.startsWith('element-')) {
     const [key, rotation] = ELEMENTS[Number(id.slice(8))] || [];
@@ -149,16 +153,12 @@ function swapNodeFields(node, models, loaded) {
   return null;
 }
 
-let pendingBackground = null;
-
 /**
  * Loads The fast lens Blender kit (games/fast-lens/models/*.glb) and swaps the recipe's
  * primitive stand-ins for it. Each model falls back independently to its procedural shape
- * if its GLB or manifest is unavailable. First-view models load before frame 1; section-only
- * models stream in the background unless the URL requests a frozen or section view.
+ * if its GLB or manifest is unavailable or fails to decode; shared boot() mounts the map.
  */
-export async function loadFastLensAssets(recipe, { params } = {}) {
-  pendingBackground = null;
+export async function loadFastLensAssets(recipe) {
   const base = new URL('./models/', import.meta.url);
   let models;
   try {
@@ -172,9 +172,7 @@ export async function loadFastLensAssets(recipe, { params } = {}) {
   }
 
   const assets = new Map();
-  const loadAllUpfront = Boolean(params?.has('t') || params?.get('view') === '3');
-  const upfrontKeys = loadAllUpfront ? [...FIRST_VIEW_KEYS, ...BACKGROUND_KEYS] : FIRST_VIEW_KEYS;
-  const loaded = await decodeModels(base, models, upfrontKeys, assets);
+  const loaded = await decodeModels(base, models, MODEL_KEYS, assets);
 
   if (loaded.size > 0) applyStudioLighting(recipe);
 
@@ -196,48 +194,5 @@ export async function loadFastLensAssets(recipe, { params } = {}) {
     });
   }
 
-  if (!loadAllUpfront) {
-    pendingBackground = { base, models, assets };
-  }
   return assets.size ? assets : null;
-}
-
-/**
- * Streams section-only GLBs in the background after boot() unlocks the UI and first frame.
- * Safe no-op if all assets loaded upfront or if any model fails to load.
- */
-export async function streamFastLensAssets(env) {
-  const job = pendingBackground;
-  pendingBackground = null;
-  if (!job || !env?.scene || !env?.renderer) return;
-  const { base, models, assets } = job;
-  const loaded = await decodeModels(base, models, BACKGROUND_KEYS, assets);
-  if (!loaded.size) return;
-
-  const ops = [];
-  for (const node of env.nodes.values()) {
-    const baseNode = env.base.get(node.id) || node;
-    const swap = swapNodeFields(baseNode, models, loaded);
-    if (!swap) continue;
-    const nextNode = {
-      id: node.id,
-      ...(node.parent ? { parent: node.parent } : {}),
-      translation: [...(swap.fields.translation ?? node.translation)],
-      rotation: [...(swap.fields.rotation ?? node.rotation)],
-      scale: [...(swap.fields.scale ?? node.scale)],
-      asset: { id: swap.model.id },
-    };
-    ops.push({ type: 'remove-node', id: node.id }, { type: 'add-node', node: nextNode });
-    Object.assign(node, { asset: nextNode.asset, ...swap.fields });
-  }
-  if (!ops.length) return;
-  try {
-    for (let i = 0; i < ops.length; i += 256) {
-      env.scene.apply(ops.slice(i, i + 256), { expectedRevision: env.scene.revision });
-    }
-    env.renderer.replaceParts(env.scene.parts);
-    env.renderer.shadowsDirty = true;
-  } catch (err) {
-    console.warn('fast-lens: background GLB swap skipped, keeping procedural fallback:', err);
-  }
 }

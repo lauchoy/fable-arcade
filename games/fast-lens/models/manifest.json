@@ -1,8 +1,8 @@
 {
   "barrel_ring_aluminum": {
     "file": "barrel_ring_aluminum.glb",
-    "id": "ce5f3e8dfcd22be0542c77bf9daa3096f590aa02f6b113a8694f54e2e4cd4db4",
-    "bytes": 321696,
+    "id": "68ba9ee66ee52a7b75567cf10792b87838a3f80f259fcad1d99dcb7bef5015cd",
+    "bytes": 71468,
     "bounds": {
       "min": [
         -1.02,
@@ -18,25 +18,25 @@
   },
   "barrel_ring_brass": {
     "file": "barrel_ring_brass.glb",
-    "id": "46697594552d07b4c6754a945537bc2495681ed6c19766a39d563b14ac476b5f",
-    "bytes": 257568,
+    "id": "277ec4abff5f9c77b0f9878bedeeaad47a9f430b14e09b582feaf6c30b5396ea",
+    "bytes": 67152,
     "bounds": {
       "min": [
         -1.045,
-        -0.09,
+        -0.092,
         -1.045
       ],
       "max": [
         1.045,
-        0.09,
+        0.092,
         1.045
       ]
     }
   },
   "focus_grip_ring": {
     "file": "focus_grip_ring.glb",
-    "id": "7497b3198f00ea7e7246ded92671ce55e61f27f7411cae870692b9703b85c502",
-    "bytes": 466212,
+    "id": "f549aefcefa3400803de146ce92254cbf0d3e6520ac47e6453720e878380179e",
+    "bytes": 466192,
     "bounds": {
       "min": [
         -1.0569,
@@ -52,8 +52,8 @@
   },
   "optical_element_meniscus": {
     "file": "optical_element_meniscus.glb",
-    "id": "4158e1e5c076275b9d26e9e73eea2d87681f66d5361217bce5273dfaca8798c5",
-    "bytes": 430960,
+    "id": "6ddfcf562580240b40d9748770af4cb2f01c9193dd469ad4fd0c375d2baaec28",
+    "bytes": 431120,
     "bounds": {
       "min": [
         -0.78,
@@ -69,8 +69,8 @@
   },
   "optical_element_biconvex": {
     "file": "optical_element_biconvex.glb",
-    "id": "5c31ad30e3b04981734bc22ee0dc0f3899657daf2db39c6b707ab1157982e031",
-    "bytes": 426864,
+    "id": "38dfd74f6e171d08ab6ec61c406e4c33e3223883a158d628857a1904f62bf25f",
+    "bytes": 427024,
     "bounds": {
       "min": [
         -0.74,
@@ -86,8 +86,8 @@
   },
   "optical_element_biconcave": {
     "file": "optical_element_biconcave.glb",
-    "id": "6016da713f587804cda4bef659470939dd3efc6ee6dbbcd0b7103d0ddfbdbdd5",
-    "bytes": 435056,
+    "id": "1a8688d87468899593d01c0118e1f676cea9642a26f79f77f8731c065b540c18",
+    "bytes": 435216,
     "bounds": {
       "min": [
         -0.72,
@@ -120,8 +120,8 @@
   },
   "sensor_detector": {
     "file": "sensor_detector.glb",
-    "id": "b6fca9de3be5abd3443f9971240e4479cc10ccf954c56862ea5515c07cbe40d3",
-    "bytes": 172976,
+    "id": "e3d79f426553110104dcc1fface7aad34919479ca19283f1bd2641ebeaae03ad",
+    "bytes": 147436,
     "bounds": {
       "min": [
         -0.41,
@@ -137,25 +137,25 @@
   },
   "optical_ray_segment": {
     "file": "optical_ray_segment.glb",
-    "id": "b129f051cfcc195e66900bce2bb4c8da7e194fd30003664774358cb8d1177882",
-    "bytes": 3540,
+    "id": "78a0c6162a37da27340b1c1822d42b880b27f44d4fc01d9646f79a7d7e4271ae",
+    "bytes": 3736,
     "bounds": {
       "min": [
-        -0.51,
-        -1.25,
-        -1.25
+        -0.53,
+        -1.55,
+        -1.55
       ],
       "max": [
-        0.51,
-        1.25,
-        1.25
+        0.53,
+        1.55,
+        1.55
       ]
     }
   },
   "lens_nameplate": {
     "file": "lens_nameplate.glb",
-    "id": "023928ce4204a0984216b222190749cab1c78f8c8a4ae2b16a664401ac8be7b0",
-    "bytes": 104932,
+    "id": "2dbbc592678ca01362b3784b8fc8ebbd0a652c48b427f3d1da595f4be7377204",
+    "bytes": 79400,
     "bounds": {
       "min": [
         -0.79,
@@ -171,8 +171,8 @@
   },
   "optical_bench_floor": {
     "file": "optical_bench_floor.glb",
-    "id": "f43829722cbd5d7baada97f38f9f43dbbb272a98f6109f5f850fe862933d9ced",
-    "bytes": 1066632,
+    "id": "c710da6ef0be8602f80ea3bd0f7b0d355a2ec1badd44038168f45bd1e32db787",
+    "bytes": 1066636,
     "bounds": {
       "min": [
         -7.0,
@@ -188,8 +188,8 @@
   },
   "studio_backdrop": {
     "file": "studio_backdrop.glb",
-    "id": "7fdc1619c6906e799706c7bd2ef324d100e6ee7d8b84a992b8346b45d2f63dd2",
-    "bytes": 178284,
+    "id": "477045356600536c47ce80785d084aacd5fc0583d877824b671619c98e6cd9c0",
+    "bytes": 178264,
     "bounds": {
       "min": [
         -20.0,
