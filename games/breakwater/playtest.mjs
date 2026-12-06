@@ -155,6 +155,16 @@ async function clearGuards(page, input, { resetAim = true } = {}) {
   if (resetAim) await input.aim(0, 0);
 }
 
+async function clearAndCapture(page, input, area) {
+  await clearGuards(page, input, { resetAim: false });
+  const state = await read(page);
+  if (state.area === area && !insideRing(state)) {
+    await input.aim(0, 0);
+    await input.forward(POINTS[area].ring);
+  }
+  await wait(page, area => window.__game.state.area === area + 1, area);
+}
+
 export async function playBreakwater(browser, base, shots, record = false) {
   const errors = [];
   const url = base + '/games/breakwater/index.html';
@@ -191,9 +201,7 @@ export async function playBreakwater(browser, base, shots, record = false) {
       await wait(page, () => document.querySelector('#event').textContent.includes('reserved for C'));
       step = 'market';
       await input.forward(-1.9);
-      await clearGuards(page, input);
-      await input.forward(-3.4);
-      await wait(page, () => window.__game.state.area === 1);
+      await clearAndCapture(page, input, 0);
       if (record) await shot('point-b');
       if (!mobile) {
         step = 'resume';
@@ -234,13 +242,7 @@ export async function playBreakwater(browser, base, shots, record = false) {
       step = 'bridge guards and capture';
       const bridgeRing = POINTS[1].ring;
       await input.forward(bridgeRing + RING_RADIUS + 0.5);
-      await clearGuards(page, input, { resetAim: false });
-      const bridge = await read(page);
-      if (bridge.area === 1 && !insideRing(bridge)) {
-        await input.aim(0, 0);
-        await input.forward(bridgeRing);
-      }
-      await wait(page, () => window.__game.state.area === 2);
+      await clearAndCapture(page, input, 1);
       const yard = await read(page);
       assert.deepEqual([yard.player, yard.yaw, yard.pitch], [[0, 0, POINTS[2].start], 0, 0],
         'capturing the bridge resets position and aim at the yard spawn');
