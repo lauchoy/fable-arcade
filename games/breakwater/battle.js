@@ -1,7 +1,7 @@
 import { clamp, mix, quat } from '../shared/scene-runtime.js';
 import { moveCircle, segmentBox } from '../shared/worlds.js';
 import {
-  LOCKER, MAGAZINE, POINTS, SMOKE_SECONDS, SQUAD_SECONDS, VEHICLE, VEHICLE_LENGTH, VEHICLE_WRECK,
+  LOCKER, MAGAZINE, POINTS, SMOKE_SECONDS, SQUAD_HOME, SQUAD_SECONDS, VEHICLE, VEHICLE_LENGTH, VEHICLE_WRECK,
   advanceCapture, deploySmoke, enterPoint, flatDistance, guardsLeft, ringOf, toggleLauncher,
 } from './operation.js';
 
@@ -37,7 +37,6 @@ export function battle(e, presentation, start, lifecycle) {
   const rearWall = e.base.get('back-wall');
   const lastSquadRow = rearWall.translation[2] - rearWall.scale[2] / 2 - 0.5;
   const squadRowSpacing = 1;
-  const squadHome = Array.from({ length: 6 }, (_, i) => [-4.4 + (i % 3) * 0.8, 0, -25.7 - Math.floor(i / 3) * 0.65]);
   const squadYard = Array.from({ length: 6 }, (_, i) => [-1.8 + (i % 3) * 1.8, 0, -27.6 - Math.floor(i / 3) * 0.65]);
   Object.assign(s, { fired: 0, defeats: 0, charge: 0, vx: 0, vz: 0, enemies: Array.from({ length: 6 }, (_, id) =>
     ({ id, area: Math.floor(id / 2), origin: e.point('enemy-' + id) })) });
@@ -237,11 +236,11 @@ export function battle(e, presentation, start, lifecycle) {
       });
     }
     const firstSquadRow = Math.min(s.player[2] + 2, lastSquadRow - squadRowSpacing);
-    for (let i = 0; i < squadHome.length; i++) {
+    for (let i = 0; i < SQUAD_HOME.length; i++) {
       const progress = s.squad / SQUAD_SECONDS;
       const formation = [s.player[0] - 3.2 + (i % 3) * 0.85, 0, firstSquadRow + Math.floor(i / 3) * squadRowSpacing];
       e.set('squad-' + i, {
-        translation: s.area === 2 ? pointAt(squadHome[i], squadYard[i], progress) : formation,
+        translation: s.area === 2 ? pointAt(SQUAD_HOME[i], squadYard[i], progress) : formation,
         rotation: quat([0, 1, 0], Math.PI),
       });
       if (s.area === 2) for (let j = 0; j < 2; j++) {

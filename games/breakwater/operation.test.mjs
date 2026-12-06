@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  HOLD_SECONDS, LOCKER, MAGAZINE, RING_RADIUS, SMOKE_SECONDS, SQUAD_SECONDS, VEHICLE, VEHICLE_LENGTH, VEHICLE_WRECK,
-  advanceCapture, checkpoint, decodeCheckpoint,
+  HOLD_SECONDS, LOCKER, MAGAZINE, RING_RADIUS, SMOKE_SECONDS, SQUAD_HOME, SQUAD_SECONDS, VEHICLE, VEHICLE_LENGTH, VEHICLE_WRECK,
+  advanceCapture, checkpoint, decodeCheckpoint, flatDistance,
   deploySmoke, enterPoint, namedStart, ringOf, toggleLauncher,
 } from './operation.js';
 
 const state = { enemies: Array.from({ length: 6 }, (_, id) => ({ id, area: Math.floor(id / 2) })) };
+const scene = JSON.parse(readFileSync(new URL('./scene.json', import.meta.url)));
+const node = id => scene.nodes.find(part => part.id === id);
 const clearGuards = () => state.enemies.filter(enemy => enemy.area === state.area).forEach(enemy => { enemy.hp = 0; });
 
 assert.deepEqual(namedStart(new URLSearchParams('state=c&kit=low')), { area: 2, low: true });
@@ -40,6 +43,10 @@ assert.equal(state.ammo, MAGAZINE);
 assert.equal(state.launcher, false);
 
 enterPoint(state, 2);
+for (const id of ['enemy-4', 'enemy-5']) {
+  assert.ok(SQUAD_HOME.every(position => flatDistance(position, node(id).translation) > 1.3),
+    id + ' spawns clear of the squad');
+}
 assert.equal(state.vehicleHp, 0, 'the cleared bridge stays clear');
 assert.match(deploySmoke(state), /Clear the yard guards/);
 clearGuards();
