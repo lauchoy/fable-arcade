@@ -1,4 +1,5 @@
 import { boot } from '../shared/scene-runtime.js';
+import { loadAssets } from './assets.js';
 import {
   BUMPER_CYCLE, CHARGE_TIME, EYE_HEIGHT, RAIL, RING_HOLD, RING_Z, STATIONS, clamp,
   decodeCheckpoint, direction, finalScore, launch, look, move, newRange, openFor, planShot, positionAt,
@@ -422,7 +423,7 @@ function range(e, { namedArea, photo, recordProgress }) {
 }
 
 const preview = previewSettings(new URLSearchParams(location.search));
-boot('under-the-glass', e => range(e, preview), { recordStart: preview.recordProgress }).then(e => {
+boot('under-the-glass', e => range(e, preview), { recordStart: preview.recordProgress, loadAssets }).then(e => {
   $('loading').hidden = true;
   if (!e.auto && !e.frozen) e.canvas.focus();
 }).catch(error => {
