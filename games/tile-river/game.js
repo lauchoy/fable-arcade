@@ -1,7 +1,8 @@
 import { boot } from '../shared/scene-runtime.js';
 import { river } from './river.js';
+import { loadTileRiverAssets } from './load-assets.js';
 
-boot('tile-river', river).then(() => {
+boot('tile-river', river, loadTileRiverAssets).then(() => {
   document.querySelector('#loading').hidden = true;
 }).catch(error => {
   console.error(error);
