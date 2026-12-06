@@ -7,30 +7,71 @@ const wait = (page, predicate, arg) => page.waitForFunction(predicate, arg, WAIT
 const read = page => page.evaluate(() => window.__game.state);
 const ready = page => wait(page, () => window.__game?.frame > 0 && document.querySelector('#loading').hidden);
 
-export async function checkMissingModel(browser, url) {
+const modelFailures = ['404', 'corrupt GLB', 'mount throw'];
+
+export async function checkModelFallback(browser, url, failure) {
   const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   try {
-    const missingRing = '**/games/breakwater/assets/kit/capture-ring.glb';
-    await page.route(missingRing, route => route.fulfill({ status: 404 }));
-    const [response] = await Promise.all([
-      page.waitForResponse(missingRing, { timeout: 60000 }),
-      page.goto(url + '?state=a'),
-    ]);
-    assert.equal(response.status(), 404);
+    const ring = '**/games/breakwater/assets/kit/capture-ring.glb';
+    const mountThrow = failure === 'mount throw';
+    let releaseRing;
+    const held = new Promise(resolve => { releaseRing = resolve; });
+    await page.route(ring, async route => {
+      if (mountThrow) {
+        await held;
+        await route.continue();
+      } else if (failure === '404') await route.fulfill({ status: 404 });
+      else await route.fulfill({ status: 200, contentType: 'model/gltf-binary', body: 'glTF' });
+    });
+    const response = page.waitForResponse(ring, { timeout: 60000 });
+    const skipped = page.waitForEvent('console', {
+      predicate: message => message.type() === 'warning' && message.text().startsWith('Breakwater asset skipped: capture-ring '),
+      timeout: 60000,
+    });
+    const [result, warning] = await Promise.all([response, skipped, (async () => {
+      await page.goto(url + '?state=a', { waitUntil: 'domcontentloaded' });
+      if (!mountThrow) return;
+      try {
+        await ready(page);
+        await page.evaluate(() => {
+          const { scene, renderer } = window.__game;
+          const replaceParts = renderer.replaceParts;
+          renderer.replaceParts = function (...args) {
+            const result = replaceParts.apply(this, args);
+            if (scene.inspect({ ids: ['zone-0'] }).assets?.some(asset => asset.node === 'zone-0-kit')) {
+              this.replaceParts = replaceParts;
+              throw Error('Forced capture-ring mount failure');
+            }
+            return result;
+          };
+        });
+      } finally { releaseRing(); }
+    })()]);
+    assert.equal(result.status(), failure === '404' ? 404 : 200);
+    const expectedWarning = mountThrow ? /Forced capture-ring mount failure/ :
+      failure === '404' ? /glTF fetch failed \(404\)/ : /Invalid GLB version or declared length/;
+    assert.match(warning.text(), expectedWarning);
     await ready(page);
     const otherModels = ['weapon-hands', 'enemy-0-kit'];
-    await wait(page, ids => ids.every(id => window.__game.nodes.has(id)), otherModels);
+    await page.waitForFunction(ids => window.__game.error || ids.every(id => window.__game.nodes.has(id)),
+      otherModels, { timeout: 60000 });
+    assert.equal(await page.evaluate(() => window.__game.error ?? null), null);
+    const frame = await page.evaluate(() => window.__game.frame);
+    await wait(page, start => window.__game.frame > start + 1, frame);
     assert.deepEqual(await page.evaluate(() => {
-      const { scene, nodes, error } = window.__game;
+      const { scene, renderer, nodes, error } = window.__game;
+      const { assets = [], nodes: [zone] } = scene.inspect({ ids: ['zone-0'] });
+      const ringPart = scene.parts.find(part => part.name === 'zone-0');
       return {
-        geometry: scene.inspect({ ids: ['zone-0'] }).nodes[0].geometry,
-        ringKitMounted: nodes.has('zone-0-kit'),
+        geometry: zone.geometry,
+        ringRendered: renderer.partLocations.has(ringPart),
+        ringKitMounted: nodes.has('zone-0-kit') || assets.some(asset => asset.node === 'zone-0-kit'),
         fallbackHidden: document.querySelector('#fallback').hidden,
         runtimeError: error ?? null,
       };
-    }), { geometry: 'ring', ringKitMounted: false, fallbackHidden: true, runtimeError: null });
+    }), { geometry: 'ring', ringRendered: true, ringKitMounted: false, fallbackHidden: true, runtimeError: null });
     const mounted = await page.evaluate(() => window.__game.scene.inspect().assets.map(asset => asset.node));
     for (const id of otherModels) assert.ok(mounted.includes(id), id + ' should still mount');
     assert.deepEqual(errors, []);
@@ -188,8 +229,10 @@ async function clearGuards(page, input) {
 export async function playBreakwater(browser, base, shots, record = false) {
   const errors = [];
   const url = base + '/games/breakwater/index.html';
-  try { await checkMissingModel(browser, url); }
-  catch (error) { errors.push('missing GLB fallback: ' + error.message); }
+  for (const failure of modelFailures) {
+    try { await checkModelFallback(browser, url, failure); }
+    catch (error) { errors.push(failure + ' asset fallback: ' + error.message); }
+  }
   for (const mobile of [false, true]) {
     const mode = mobile ? 'touch' : 'desktop';
     const viewport = mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 };

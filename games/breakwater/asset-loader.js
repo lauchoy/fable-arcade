@@ -143,7 +143,7 @@ function install(env, { assets, additions, replacements }) {
     }
     if (env.scene.revision !== revision) {
       env.scene.restoreRevision(revision, { expectedRevision: env.scene.revision });
-      env.renderer.updateParts(env.scene.parts);
+      env.renderer.replaceParts(env.scene.parts);
     }
     throw error;
   }
@@ -183,15 +183,31 @@ async function streamModels(env, signal) {
   async function worker() {
     while (priorities.length && !signal.aborted) {
       const [folder, name] = priorities.shift();
+      const modelTextures = createSharedTextures();
+      for (const [key, texture] of sharedTextures) modelTextures.set(key, texture);
+      for (const [texture, descriptors] of sharedTextures.descriptors) {
+        modelTextures.descriptors.set(texture, new Map(descriptors));
+      }
       let model;
       try {
-        model = await getModel(folder, name, sharedTextures, signal);
+        model = await getModel(folder, name, modelTextures, signal);
         if (signal.aborted) {
           model.dispose();
           return;
         }
         const plan = planModel(folder, name, model, env.nodes.values(), staticParts);
         install(env, plan);
+        for (const [key, texture] of modelTextures) {
+          if (!sharedTextures.has(key)) sharedTextures.set(key, texture);
+          if (sharedTextures.get(key) === texture) {
+            const descriptors = modelTextures.descriptors.get(texture);
+            if (descriptors) {
+              const shared = sharedTextures.descriptors.get(texture) ?? new Map();
+              for (const [kind, descriptor] of descriptors) if (!shared.has(kind)) shared.set(kind, descriptor);
+              sharedTextures.descriptors.set(texture, shared);
+            }
+          }
+        }
         if (folder === 'scenes') staticParts = [...staticParts, ...model.parts];
       } catch (error) {
         model?.dispose();
