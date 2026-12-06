@@ -272,6 +272,7 @@ export function battle(e, presentation, start, lifecycle) {
     }
     const active = ringOf(s);
     camera(crouch);
+    e.assets?.beforeRender?.(e);
     presentation.draw(s, {
       ring: e.project([0, 0.16, active[2]]),
       crate: s.area === 1 && !s.launcher && s.vehicleHp ? e.project([LOCKER[0], 1.85, LOCKER[2]]) : null,

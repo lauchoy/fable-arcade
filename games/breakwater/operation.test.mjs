@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { battle } from './battle.js';
 import {
   HOLD_SECONDS, LOCKER, MAGAZINE, RING_RADIUS, SMOKE_SECONDS, SQUAD_COLUMN_SPACING, SQUAD_HOME, SQUAD_SECONDS,
   VEHICLE, VEHICLE_LENGTH, VEHICLE_WRECK,
@@ -80,4 +81,31 @@ assert.deepEqual(decodeCheckpoint(JSON.stringify(saved)), saved);
 for (const raw of ['{', '{}', null, JSON.stringify({ ...saved, version: 0 }), JSON.stringify({ ...saved, area: 3 })]) {
   assert.equal(decodeCheckpoint(raw), null);
 }
+
+const noop = () => {};
+const env = {
+  assets: new Map(), state: {}, base: new Map(scene.nodes.map(part => [part.id, part])),
+  params: new URLSearchParams(), keys: new Set(), frozen: true,
+  canvas: { addEventListener: noop }, set: noop, hide: noop, scale: noop, project: noop,
+  point: id => node(id).translation,
+};
+const view = { reduced: { matches: true }, clearInputs: noop, controls: noop, draw: noop, paused: () => false };
+const originalMatchMedia = globalThis.matchMedia;
+try {
+  globalThis.matchMedia = () => ({ matches: false });
+  battle(env, view, { area: 0 }, {});
+} finally {
+  if (originalMatchMedia === undefined) delete globalThis.matchMedia;
+  else globalThis.matchMedia = originalMatchMedia;
+}
+assert.doesNotThrow(() => env.update(0), 'asset maps without a render hook work unchanged');
+let renderEnv;
+env.assets.beforeRender = context => { renderEnv = context; };
+env.update(0);
+assert.equal(renderEnv, env);
+assert.deepEqual([renderEnv.state.equipped, renderEnv.state.tracers, renderEnv.state.smoke], [false, [], 0]);
+assert.deepEqual(renderEnv.camera.eye, [0, 1.25, 3]);
+assert.equal(typeof renderEnv.set, 'function');
+assert.equal(typeof renderEnv.hide, 'function');
+
 console.log('Breakwater logic passed: ring hold, armour and smoke gates, smoke fallback, full-kit retry, versioned checkpoints.');
