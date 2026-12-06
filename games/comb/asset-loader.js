@@ -37,6 +37,12 @@ function assetId(part) {
   return Array.from(part, letter => letter.charCodeAt(0).toString(16)).join('').padEnd(64, '0');
 }
 
+const threadAssetKey = assetId('thread') + ':0';
+
+export function hasCombThread(env) {
+  return env.assets.has(threadAssetKey);
+}
+
 function alignDipper(model, node) {
   // The tip was baked at (0.2, 3.66); draw() starts the stream at (0, 3.7).
   const angle = 2 * Math.atan2(node.rotation[2], node.rotation[3]);
@@ -71,11 +77,10 @@ function honeyGradient(geometry) {
   const { positions } = geometry;
   const colors = new Float32Array(positions.length);
   for (let i = 0; i < positions.length; i += 3) {
-    const height = Math.max(0, Math.min(1, positions[i + 1] + 0.5));
+    const height = positions[i + 1];
     const radius = Math.hypot(positions[i], positions[i + 2]);
-    const edge = Math.min(1, radius ** 5);
-    const light = Math.max(1 - height, edge);
-    colors.set([0.79 + 0.21 * light, 0.68 + 0.32 * light, 0.45 + 0.50 * light], i);
+    const light = Math.min(1, Math.max(0, (height - 0.38) / 0.12)) * (0.45 + 0.55 * Math.min(1, radius ** 6));
+    colors.set([0.84 + 0.16 * light, 0.71 + 0.29 * light, 0.62 + 0.38 * light], i);
   }
   return { ...geometry, colors };
 }
@@ -87,7 +92,7 @@ function honeyOpacityMap() {
   const ctx = image.getContext('2d');
   const gradient = ctx.createLinearGradient(0, 0, 0, image.height);
   // The Blender fill unwrap runs from the center of the meniscus to the base.
-  for (const [v, opacity] of [[0, 0.68], [0.23, 0.64], [0.31, 0.37], [0.43, 0.69], [0.64, 0.72], [0.78, 0.49], [1, 0.43]]) {
+  for (const [v, opacity] of [[0, 0.80], [0.23, 0.76], [0.31, 0.48], [0.39, 0.94], [0.70, 0.97], [0.78, 0.88], [1, 0.74]]) {
     gradient.addColorStop(v, `rgba(255, 255, 255, ${opacity})`);
   }
   ctx.fillStyle = gradient;
@@ -101,11 +106,25 @@ export function updateCombCaustic(env, fill) {
   env.set(causticNode, { scale: [radius, 1, radius * 0.9] });
 }
 
-export function offsetCombLabel(renderer) {
+export function styleCombDraws(renderer) {
   const applyAlphaState = renderer.applyAlphaState;
   renderer.applyAlphaState = function (batch, colorPass) {
     applyAlphaState.call(this, batch, colorPass);
     if (colorPass && batch.parts[0].name === 'label/0') this.applyDepthRank(16);
+  };
+  const drawAlphaBatch = renderer.drawAlphaBatch;
+  renderer.drawAlphaBatch = function (batch, colorPass, ...args) {
+    const intensity = this.uniforms.environmentIntensity;
+    const map = this.activeMap;
+    if (!colorPass || !map || !intensity || batch.parts[0].name !== 'lip/0') {
+      return drawAlphaBatch.call(this, batch, colorPass, ...args);
+    }
+    this.context.uniform1f(intensity, 1.5);
+    try {
+      return drawAlphaBatch.call(this, batch, colorPass, ...args);
+    } finally {
+      this.context.uniform1f(intensity, map.intensity);
+    }
   };
 }
 
@@ -141,9 +160,9 @@ function trayContact() {
 }
 
 function mountJarCaustic(env) {
-  const pool = trayDecal(causticName, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 'add', 0.37, [
-    [0, 'rgba(255, 197, 94, 0.60)'], [0.34, 'rgba(255, 206, 113, 0.43)'],
-    [0.72, 'rgba(255, 217, 136, 0.15)'], [1, 'rgba(255, 217, 136, 0)'],
+  const pool = trayDecal(causticName, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 'add', 0.75, [
+    [0, 'rgba(255, 150, 35, 0.80)'], [0.34, 'rgba(255, 158, 42, 0.63)'],
+    [0.72, 'rgba(255, 180, 67, 0.20)'], [1, 'rgba(255, 180, 67, 0)'],
   ]);
   try {
     mountModel(env, assetId(causticNode), { parts: [pool] }, [causticNode], causticNode);
@@ -152,43 +171,32 @@ function mountJarCaustic(env) {
   }
 }
 
-function glassBase(geometry) {
-  const colors = new Float32Array(geometry.positions.length);
-  for (let i = 0; i < colors.length; i += 3) {
-    const base = Math.max(0, 1 - geometry.positions[i + 1] / 0.2);
-    colors.set([1 - 0.31 * base, 1 - 0.34 * base, 1 - 0.39 * base], i);
-  }
-  return { ...geometry, colors };
-}
-
 function styleModel(model, part, node, economical) {
   const aligned = part === 'dipper' ? alignDipper(model, node) : model;
   const asset = { ...aligned, parts: aligned.parts.map(mesh => {
     const material = { ...mesh.material };
     if (part === 'jar' && !economical) {
-      Object.assign(material, { color: [0.89, 0.88, 0.86], transmission: 0, alphaMode: 'blend',
-        opacity: 0.21, doubleSided: false, roughness: 0.075, clearcoat: 1, clearcoatRoughness: 0.05,
-        specular: 1.3, specularColor: [1, 0.98, 0.94], sheenColor: [0.66, 0.64, 0.60], sheenRoughness: 0.34 });
+      Object.assign(material, { color: [0.13, 0.13, 0.13], transmission: 0, alphaMode: 'blend',
+        opacity: 0.085, doubleSided: false, roughness: 0.045, clearcoat: 1, clearcoatRoughness: 0.035,
+        specular: 1.6, specularColor: [1, 0.99, 0.97], sheenColor: [0.30, 0.30, 0.30], sheenRoughness: 0.24 });
     } else if (part === 'bead') {
       Object.assign(material, { transmission: 1, thickness: 0.01, roughness: 0.05, ior: 1.5 });
     } else if (part === 'fill') {
       Object.assign(material, opaqueHoney, !economical && {
-        color: [0.99, 0.65, 0.23], alphaMode: 'blend', opacity: 0.85, map: honeyOpacityMap(),
-        emissiveColor: [0.18, 0.095, 0.015], emission: 0.16,
+        color: [0.48, 0.145, 0.009], alphaMode: 'blend', opacity: 0.92, map: honeyOpacityMap(),
+        emissiveColor: [0.16, 0.053, 0.006], emission: 0.12,
       });
     } else if (part === 'thread' && !economical) {
-      Object.assign(material, { color: [0.94, 0.46, 0.095], transmission: 0, alphaMode: 'blend',
-        opacity: 0.75, roughness: 0.055, clearcoat: 0.55, clearcoatRoughness: 0.05 });
+      Object.assign(material, { color: [0.56, 0.21, 0.018], transmission: 0, alphaMode: 'blend',
+        opacity: 0.84, roughness: 0.05, clearcoat: 0.55, clearcoatRoughness: 0.05 });
     }
-    if (part === 'rim') Object.assign(material, { color: [0.94, 0.93, 0.91], metallic: 0.42,
-      specularColor: [1, 0.98, 0.95], emissiveColor: [1, 0.98, 0.94], emission: 0.15,
-      roughness: 0.16, alphaMode: 'blend', opacity: 0.55 });
+    if (part === 'rim') Object.assign(material, { color: [0.73, 0.73, 0.73], metallic: 1,
+      roughness: 0.2, alphaMode: 'blend', opacity: 0.92 });
     if (part === 'floor' || part === 'backdrop') Object.assign(material, {
       emissiveColor: [1, 0.77, 0.55], emission: part === 'backdrop' ? 0.14 : 0.09,
     });
     const castShadow = part === 'dipper' || (!smallParts.has(part) && !['jar', 'rim', 'fill', 'label'].includes(part) && mesh.castShadow);
     let { geometry } = mesh;
-    if (part === 'jar' && !economical) geometry = glassBase(geometry);
     if (part === 'fill' && !economical) geometry = honeyGradient(geometry);
     return { ...mesh, geometry, material, castShadow };
   }) };

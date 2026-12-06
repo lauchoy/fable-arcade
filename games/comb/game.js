@@ -1,6 +1,6 @@
 import { boot } from '../shared/scene-runtime.js';
 import { createEnvironmentMap } from '../../assets/67js/hdri.js';
-import { economizeCombScene, offsetCombLabel, prepareCombAssets, streamCombAssets, useEconomicalCombRendering } from './asset-loader.js';
+import { economizeCombScene, prepareCombAssets, streamCombAssets, styleCombDraws, useEconomicalCombRendering } from './asset-loader.js';
 import { comb } from './comb.js';
 
 function warmStudioMap() {
@@ -38,7 +38,7 @@ boot('comb', env => {
   const isEconomical = () => economical;
   env.renderer.pixelRatio = economical ? Math.min(env.renderer.pixelRatio, 0.75) : 1.5;
   if (!economical) prepareStudioLight(env);
-  offsetCombLabel(env.renderer);
+  styleCombDraws(env.renderer);
   comb(env);
   if (env.frozen) return streamCombAssets(env, isEconomical);
   const update = env.update;
