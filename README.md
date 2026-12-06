@@ -25,7 +25,7 @@ The costs below belong to the source bundle. They are not costs of this rebuild.
 | ---: | ---: | --- | ---: | ---: | --- |
 | 1 | 13 | Delphi | 45 min | $14.43 | Scan three marks and ask three questions |
 | 2 | 12 | The tile river | 60 min | $14.00 | Join the river on six walls |
-| 3 | 10 | Tarn | 90 min | $15.95 | Match three magnet strengths |
+| 3 | 10 | Tarn | 90 min | $15.95 | Tune the magnetic field and explore the speaker |
 | 4 | 11 | Comb | 90 min | $20.14 | Guide honey into the jar |
 | 5 | 7 | Many hands | 110 min | $17.00 | Send eight helpers to work |
 | 6 | 8 | The seed | 110 min | $23.31 | Help a tree through five seasons |
