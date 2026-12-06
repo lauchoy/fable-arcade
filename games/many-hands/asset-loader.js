@@ -41,25 +41,62 @@ function placement(node) {
   return null;
 }
 
+function usesSoftwareRendering() {
+  const gl = document.createElement('canvas').getContext('webgl2', { antialias: false });
+  if (!gl) return false;
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return /swiftshader|llvmpipe|softpipe|software rasterizer|microsoft basic render driver/i.test(renderer);
+}
+
 export async function loadManyHandsAssets(recipe) {
+  if (usesSoftwareRendering()) return null;
+
   const placements = recipe.nodes.map(node => [node, placement(node)]);
-  const slugs = new Set(placements.flatMap(([, part]) => part ? [part[0]] : []));
+  const slugs = [...new Set(placements.flatMap(([, part]) => part ? [part[0]] : []))];
   const sharedTextures = createSharedTextures();
   const assets = new Map();
-  // Decode one file at a time to keep the embedded texture decode memory bounded on mobile.
-  for (const slug of slugs) {
-    const url = new URL(`./assets/${slug}.glb`, import.meta.url);
-    assets.set(`${assetIds[slug]}:0`, await loadGltf(url, { sharedTextures }));
+  const loaded = new Set();
+  const warn = (slug, error) => console.warn(`Many hands: using procedural ${slug} after model load failed.`, error);
+  // Fetch in bounded batches; decode one model at a time to cap memory use.
+  for (let i = 0; i < slugs.length; i += 4) {
+    const batch = slugs.slice(i, i + 4);
+    const files = await Promise.all(batch.map(async slug => {
+      try {
+        const response = await fetch(new URL(`./assets/${slug}.glb`, import.meta.url));
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await response.blob();
+      } catch (error) {
+        warn(slug, error);
+        return null;
+      }
+    }));
+    for (const [index, slug] of batch.entries()) {
+      if (!files[index]) continue;
+      try {
+        assets.set(`${assetIds[slug]}:0`, await loadGltf(files[index], { sharedTextures }));
+        loaded.add(slug);
+      } catch (error) {
+        warn(slug, error);
+      }
+    }
   }
 
   for (const [node, part] of placements) {
-    if (!part && !/^helper-[0-7]-(?:body|(?:eye|leg)-[01])$/.test(node.id)) continue;
+    if (!part) {
+      if (loaded.has('helper') && /^helper-[0-7]-(?:body|(?:eye|leg)-[01])$/.test(node.id)) {
+        delete node.geometry;
+        delete node.material;
+      }
+      continue;
+    }
+    const [slug, nominal] = part;
+    if (!loaded.has(slug)) continue;
     delete node.geometry;
     delete node.material;
-    if (!part) continue;
-    const [slug, nominal] = part;
     node.asset = { id: assetIds[slug] };
     node.scale = node.scale.map((v, i) => v / nominal[i]);
   }
-  return assets;
+  return assets.size ? assets : null;
 }
