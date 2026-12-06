@@ -1,4 +1,6 @@
+import { createEnvironmentMap } from '../../assets/67js/hdri.js';
 import { boot } from '../shared/scene-runtime.js';
+import { createAssetLoader } from './asset-loader.js';
 import { begin, botCenter, bounds, clamp, enterRoom, eye, MAGAZINE, MAX_STARS, retry, ROOMS, step, view } from './fort-logic.js';
 
 const $ = id => document.getElementById(id);
@@ -57,6 +59,10 @@ function drawTrace(e, trace) {
 }
 
 function setup(e) {
+  e.light = {
+    ...e.scene.environment,
+    map: createEnvironmentMap({ width: 8, height: 4, data: new Float32Array(8 * 4 * 3).fill(0.22) }),
+  };
   const s = e.state;
   const stateParam = e.params.get('state');
   const named = namedAreas.indexOf(stateParam);
@@ -239,7 +245,8 @@ function setup(e) {
       else e.hide('paper-' + i);
     }
     const openTin = s.area === 2 && (s.phase === 'clear' || s.phase === 'won');
-    e.set('tin-lid', { translation: openTin ? [0, 1.27, -30.97] : [0, 0.98, -30.52] });
+    const [x, y, z] = e.base.get('tin-lid').translation;
+    e.set('tin-lid', { translation: openTin ? [x, y + 0.29, z - 0.45] : [x, y, z] });
     e.rotate('tin-lid', [1, 0, 0], openTin ? 1.06 : 0);
     for (let i = 0; i < 3; i++) e.hide('biscuit-' + i, !openTin);
     drawTrace(e, reduceMotion.matches ? null : s.trace);
@@ -338,9 +345,22 @@ function setup(e) {
   if (!e.auto && !e.frozen) ui.deploy.focus({ preventScroll: true });
 }
 
-boot('box-fort', setup).then(() => {
+const assetLoader = createAssetLoader();
+boot('box-fort', setup, assetLoader.prepare).then(e => {
   $('loading').hidden = true;
   if (!document.body.dataset.phase || document.body.dataset.phase === 'ready') $('deploy').focus({ preventScroll: true });
+  const controller = new AbortController();
+  const dispose = e.dispose;
+  window.addEventListener('pagehide', () => controller.abort(), { once: true });
+  e.dispose = () => { controller.abort(); dispose(); };
+  const update = e.update;
+  e.update = dt => {
+    e.update = update;
+    update(dt);
+    assetLoader.stream(e, controller.signal).catch(error => {
+      if (!controller.signal.aborted) console.warn('Box Fort: using procedural models', error);
+    });
+  };
 }).catch(error => {
   console.error(error);
   text($('load-message'), 'The 3D fort could not start. Try a browser or device with WebGL2, then open the game again.');

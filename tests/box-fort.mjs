@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { checkStreaming } from '../games/box-fort/asset-loader.test.mjs';
 
 export async function playBoxFort(browser, base, shots) {
+  await checkStreaming(browser, base);
   for (const touch of [false, true]) {
     const mode = touch ? 'touch' : 'desktop';
     const viewport = touch ? { width: 390, height: 844 } : { width: 1200, height: 750 };
@@ -12,7 +14,9 @@ export async function playBoxFort(browser, base, shots) {
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
     const center = { x: viewport.width / 2, y: viewport.height / 2 };
-    const photograph = name => page.screenshot({ path: path.join(shots, 'box-fort-' + mode + '-' + name + '.png') });
+    const photograph = async name => {
+      if (shots) await page.screenshot({ path: path.join(shots, 'box-fort-' + mode + '-' + name + '.png') });
+    };
     const tap = label => page.getByRole('button', { name: label, exact: true })[touch ? 'tap' : 'click']();
     const wait = (fn, arg) => page.waitForFunction(fn, arg, { timeout: 30000 });
     const read = () => page.evaluate(() => {
@@ -158,14 +162,45 @@ export async function playBoxFort(browser, base, shots) {
       await photograph('07-tunnel-flank');
       await moveTo(0, -17.7, { next: true });
       assert.equal((await read()).area, 2);
+      await wait(() => {
+        const { nodes, base } = window.__game;
+        return nodes.get('zone-2').scale[0] < 0.001 &&
+          nodes.get('tin-lid').translation.every((v, i) => v === base.get('tin-lid').translation[i]);
+      });
       await photograph('08-tower-spawn');
       await moveTo(2.55, -21.1);
       await moveTo(2.55, -22.25);
       await fold(5);
       await moveTo(2.55, -24.1);
       await fold(4);
+      await wait(() => {
+        const { nodes, base } = window.__game;
+        const [x, y, z] = nodes.get('tin-lid').translation;
+        const [closedX, closedY, closedZ] = base.get('tin-lid').translation;
+        return nodes.get('zone-2').scale.every((v, i) => v === base.get('zone-2').scale[i]) &&
+          x === closedX && y > closedY && z < closedZ;
+      });
       await photograph('09-tower-cleared');
-      await moveTo(0, -30.1, { next: true });
+      await page.evaluate(() => {
+        const { state } = window.__game;
+        state.player = [2.55, 0, -23.3];
+        state.yaw = Math.PI / 2;
+        state.pitch = 0;
+      });
+      if (touch) {
+        const box = await page.getByRole('button', { name: 'Move forward', exact: true }).boundingBox();
+        await send('touchStart', [{ x: box.x + box.width / 2, y: box.y + box.height / 2, id: 2 }]);
+      } else await page.keyboard.down('KeyW');
+      try {
+        await wait(() => window.__game.state.player[0] > 2.8);
+        const time = await page.evaluate(() => window.__game.t);
+        await wait(time => window.__game.t > time + 0.5, time);
+        assert.ok((await read()).player[0] < 3.175, 'the right-flank carton must block movement');
+      } finally {
+        if (touch) await send('touchEnd'); else await page.keyboard.up('KeyW');
+      }
+      const [tinX, , tinZ] = await page.evaluate(() => window.__game.point('biscuit-tin'));
+      await moveTo(tinX, tinZ, { next: true });
       await page.getByRole('heading', { name: 'Biscuits secured!' }).waitFor();
       assert.equal((await read()).phase, 'won');
       await photograph('10-victory');
