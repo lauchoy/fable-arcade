@@ -1,37 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-
-async function checkStreaming(browser, base) {
-  const page = await browser.newPage();
-  let release;
-  const hold = new Promise(resolve => { release = resolve; });
-  try {
-    await page.route('**/games/box-fort/scene.json', async route => {
-      const response = await route.fetch();
-      const recipe = await response.json();
-      recipe.nodes.find(n => n.id === 'tower-rim').asset.clip = { index: 999 };
-      recipe.nodes.find(n => n.id === 'paper-0').asset = { id: 'unknown' };
-      await route.fulfill({ response, json: recipe });
-    });
-    await page.route('**/gate-crate.glb', route => route.fulfill({ status: 404 }));
-    await page.route('**/tin-lid.glb', async route => { await hold; await route.continue(); });
-    await page.goto(base + '/games/box-fort/index.html', { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => window.__game?.frame > 0);
-    await page.getByRole('button', { name: 'Start patrol', exact: true }).click();
-    await page.waitForFunction(() => window.__game.state.phase === 'playing');
-    assert.ok(await page.evaluate(() => window.__game.scene.parts.some(p => p.name === 'tin-lid-fallback')));
-    release();
-    await page.waitForFunction(() => window.__game.assets.size === 14 && !window.__game.error);
-    const parts = await page.evaluate(() => window.__game.scene.parts.map(p => p.name));
-    assert.ok(parts.includes('gate-crate-fallback') && parts.includes('tower-rim-fallback'));
-    assert.ok(parts.includes('paper-0-fallback') && !parts.includes('paper-1-fallback'));
-    assert.ok(!parts.includes('tin-lid-fallback'));
-    console.log('Box Fort streaming: controls work while a GLB is held; the delayed model swaps in and the 404 and invalid placement keep procedural shapes');
-  } finally {
-    release();
-    await page.close();
-  }
-}
+import { checkStreaming } from '../games/box-fort/asset-loader.test.mjs';
 
 export async function playBoxFort(browser, base, shots) {
   await checkStreaming(browser, base);
