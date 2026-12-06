@@ -2,6 +2,7 @@ import { loadGltf } from '../../assets/67js/gltf.js';
 import { tarn as setupTarn } from './tarn.js';
 
 const proceduralField = new WeakMap();
+const VENT_SEAT_SCALE = 1.75 / 1.74;
 
 const PARTS = [
   'body-shell', 'rim', 'pool', 'dome-glass', 'coil', 'spike', 'vent',
@@ -69,7 +70,9 @@ export async function loadTarnAssets(recipe, { id, entry, params }) {
       return group;
     }
     if (id.startsWith('spike-')) return { ...place(node, 'spike'), scale: node.scale };
-    if (id.startsWith('vent-')) return place(node, 'vent', [x, y - 0.0225, z]);
+    if (id.startsWith('vent-')) {
+      return place(node, 'vent', [x * VENT_SEAT_SCALE, y - 0.0225, z * VENT_SEAT_SCALE]);
+    }
     if (id === 'dial') return place(node, id, ANCHORS[id], [0, 0, -Math.SQRT1_2, Math.SQRT1_2]);
     if (id === 'floor') return { ...place(node, id, ANCHORS[id]), scale: [5, 1, 4] };
     if (id === 'studio-backdrop') return { ...place(node, id, ANCHORS[id]), scale: [2, 1, 1] };
