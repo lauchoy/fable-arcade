@@ -5,8 +5,11 @@ const identity = [0, 0, 0, 1];
 const unit = [1, 1, 1];
 const yaw = angle => quat([0, 1, 0], angle);
 const ringLightOffsets = [[1.15, 0], [-1.15, 0], [0, 1.15], [0, -1.15]];
-const contentId = async url => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url)))]
-  .map(byte => byte.toString(16).padStart(2, '0')).join('');
+function localAssetId(name) {
+  const bytes = new TextEncoder().encode(name);
+  if (bytes.length > 31) throw Error('Breakwater local asset name is too long: ' + name);
+  return [bytes.length, ...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('').padEnd(64, '0');
+}
 
 export async function loadBreakwaterAssets(recipe) {
   Object.assign(recipe.environment, { keyIntensity: 1.25, fillIntensity: .48, ambientIntensity: .6, fogDensity: .0045 });
@@ -29,34 +32,34 @@ export async function loadBreakwaterAssets(recipe) {
       const maxTexturePixels = path.startsWith('scenes/') ? 750_000 : 350_000;
       const model = await loadGltf(url(path + '.glb'), { sharedTextures, maxTexturePixels });
       const part = path.split('/')[1];
-      const id = manifest[part] || await contentId(path);
+      const id = manifest[part] || localAssetId(path);
       if (!model.parts.length) throw Error('Empty Breakwater model: ' + path);
       assets.set(id + ':0', model);
       models.set(part, { id, model });
     }));
   }
 
-  async function combine(part, parts) {
-    const id = await contentId(part);
+  function combine(part, parts) {
+    const id = localAssetId(part);
     models.set(part, { id });
     assets.set(id + ':0', { parts, animations: [] });
   }
   const parts = name => models.get(name).model.parts;
-  await combine('court-dressing', [...parts('market-square'), ...parts('tram-bridge')]);
+  combine('court-dressing', [...parts('market-square'), ...parts('tram-bridge')]);
   const squadModel = models.get('squad-trooper').model;
   const hips = ['L', 'R'].map(side => squadModel.nodes.find(node => node.label.endsWith('Leg.' + side)).translation);
   const matchesHip = (part, hip) => hip.every((v, i) => Math.abs(v - part.matrix[12 + i]) < 1e-5);
   if (!hips.every(hip => squadModel.parts.some(part => matchesHip(part, hip)))) {
     throw Error('Breakwater trooper is missing its leg meshes.');
   }
-  await Promise.all([
-    combine('trooper-body', squadModel.parts.filter(part => !hips.some(hip => matchesHip(part, hip)))),
-    ...hips.map((hip, i) => combine('trooper-leg-' + i, squadModel.parts.filter(part => matchesHip(part, hip)).map(part => {
+  combine('trooper-body', squadModel.parts.filter(part => !hips.some(hip => matchesHip(part, hip))));
+  hips.forEach((hip, i) => {
+    combine('trooper-leg-' + i, squadModel.parts.filter(part => matchesHip(part, hip)).map(part => {
       const matrix = new Float32Array(part.matrix);
       hip.forEach((v, axis) => { matrix[12 + axis] -= v; });
       return { ...part, matrix };
-    }))),
-  ]);
+    }));
+  });
 
   const original = [...recipe.nodes];
   const strip = node => { delete node.geometry; delete node.material; };
