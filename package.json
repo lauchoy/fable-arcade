@@ -20,7 +20,8 @@
     "test:completion": "node tests/67js-completion.mjs",
     "test:logic": "node tests/scene-logic.mjs",
     "test:computer": "node tests/computer-programs.mjs",
-    "test:many-hands": "node tests/many-hands.mjs"
+    "test:many-hands": "node tests/many-hands.mjs",
+    "test:many-hands-asset-fallback": "node tests/many-hands-asset-fallback.mjs"
   },
   "devDependencies": {
     "playwright": "^1.65.0"
