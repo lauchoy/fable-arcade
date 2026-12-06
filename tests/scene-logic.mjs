@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import { createAgentScene, loadAgentSceneModules } from '../assets/67js/agent-scene.js';
 import { testPinball } from '../games/under-the-glass/range.test.mjs';
 import { WALLS, startBoard, traceRiver, suggest, playMove, readRun } from '../games/tile-river/board.js';
 import { moveCircle, circleBlocked, segmentBox } from '../games/shared/worlds.js';
 import { optics } from '../games/shared/optics.js';
+import tarnScene from '../games/tarn/scene.json' with { type: 'json' };
+import { POSITIONS, TARGETS, createPeakField, holdField, matchField, movePosition, readSetup } from '../games/tarn/field.js';
+import { CLOSED_POSE, speakerPoseNodes, stepPose } from '../games/tarn/poses.js';
+import { PARTS, wave } from '../games/tarn/story.js';
 import '../games/breakwater/operation.test.mjs';
 import { ROUNDS, advanceRange, aimFor, createRange, launch, prizeFor, runStats, startRound } from '../games/cork-gallery/range.js';
 import { aimPour, CLEAN_LIMIT, inMouth, landing, newPour, RECIPES, recipeRecord, tickPour } from '../games/comb/pour.js';
@@ -131,6 +136,95 @@ assert.equal(prizeFor({ accuracy: 90, streak: 5 }, 0), 2);
 assert.equal(prizeFor({ accuracy: 75, streak: 3 }, 0), 1);
 assert.equal(prizeFor({ accuracy: 100, streak: 15 }, 1), 0);
 console.log('Cork Gallery logic passed: practice isolation, swept plate hits, streak reset, retry rollback, last-cork win and prizes.');
+
+const strengthTarget = TARGETS[0], positionTarget = TARGETS[2];
+assert.deepEqual(matchField(28, 0, strengthTarget), { strength: 'match', position: true });
+assert.equal(matchField(32, 8, strengthTarget).strength, 'match');
+assert.equal(matchField(27, 4, strengthTarget).strength, 'low');
+assert.equal(matchField(33, 4, strengthTarget).strength, 'high');
+assert.equal(holdField(0.4, 0.2, matchField(85, 4, positionTarget)), 0, 'the second challenge also needs position');
+assert.equal(holdField(0.4, 0.2, matchField(82, 2, positionTarget)), 0, 'correct position alone does not count');
+assert.equal(holdField(0.4, 0.65, matchField(85, 2, positionTarget)), 1);
+assert.equal(movePosition(0, -1, 0), 0, 'left from a corner does not wrap');
+assert.equal(movePosition(movePosition(4, 0, -1), 1, 0), positionTarget.position);
+assert.deepEqual(readSetup({ finish: 1, position: 8, strength: 54, part: 2, compared: true, sound: true, volume: 0 }, PARTS.length),
+  { finish: 1, position: 8, strength: 54, part: 2, comparedParts: [2], sound: true, volume: 0 });
+assert.deepEqual(readSetup({ finish: 3, position: 9, strength: '54', part: -1, sound: 'true', volume: -1 }, PARTS.length),
+  { finish: 0, position: 4, strength: 15, part: null, comparedParts: [], sound: false, volume: 55 });
+assert.deepEqual(readSetup({ comparedParts: [0, 1, 1, 2, 3, -1, '0'] }, PARTS.length).comparedParts, [0, 1, 2]);
+for (const part of PARTS) assert.notEqual(wave(part.cycles[0], part.amplitude?.[0]), wave(part.cycles[1], part.amplitude?.[1]));
+const dome = tarnScene.nodes.find(node => node.id === 'dome-glass');
+const profile = tarnScene.geometries.find(geometry => geometry.id === 'spike').profile;
+const peakHeight = Math.max(...profile.map(([, height]) => height));
+const apex = dome.translation[1] + dome.scale[1];
+const spikes = tarnScene.nodes.filter(node => node.id.startsWith('spike-'));
+const peakScales = createPeakField(spikes, dome, profile);
+const centerPeak = createPeakField([{ translation: [0, 0.88, 0] }], dome, profile);
+const uniformRatio = peakScales(100, 4, false)[0] / peakScales(100, 4, true)[0];
+for (const [position] of POSITIONS.entries()) {
+  const closed = peakScales(100, position, false);
+  for (const [i, { translation }] of spikes.entries()) {
+    const [x, y, z] = translation;
+    const tip = y + peakHeight * closed[i];
+    const glass = dome.translation[1] + dome.scale[1] * Math.sqrt(1 - (x / dome.scale[0]) ** 2 - (z / dome.scale[2]) ** 2);
+    assert(tip < apex && tip <= glass - 0.039, 'every closed tip clears the glass at full strength');
+  }
+  let previous = peakScales(0, position, false);
+  for (let strength = 1; strength <= 100; strength++) {
+    const closed = peakScales(strength, position, false);
+    const open = peakScales(strength, position, true);
+    assert(closed.every((scale, i) => scale > previous[i]), 'every peak grows with strength');
+    assert(closed.every((scale, i) => Math.abs(scale / open[i] - uniformRatio) < 1e-12),
+      'closed mode applies the same factor to every peak, strength and magnet cell');
+    previous = closed;
+  }
+}
+assert(centerPeak(100, 4, true)[0] > 1.9, 'an open dome keeps the original peak response');
+for (const open of [false, true]) {
+  const scales = peakScales(positionTarget.strength, positionTarget.position, open);
+  assert.equal(spikes[scales.indexOf(Math.max(...scales))].id, 'spike-2', 'the tallest peak stays nearest the top-right magnet');
+}
+console.log('Tarn dome clearance and field response passed: all nine cells, monotonic growth and uniform falloff.');
+await loadAgentSceneModules(tarnScene);
+const speaker = createAgentScene(tarnScene);
+const layers = new Map(speakerPoseNodes(tarnScene.nodes).map(([node, layer]) => [node.id, layer]));
+const speakerNodes = tarnScene.nodes.filter(node => node.geometry && node.id !== 'studio-backdrop');
+const meshes = speaker.inspect({ ids: speakerNodes.map(node => node.id), limit: speakerNodes.length, includeBounds: true }).nodes;
+const floor = meshes.find(mesh => mesh.id === 'floor').bounds.max[1];
+const maxPeakHeight = peakHeight * centerPeak(100, 4, true)[0];
+function assertExploded(pose, label) {
+  const intervals = { case: [], coil: [], fluid: [], dome: [] };
+  for (const mesh of meshes) {
+    if (mesh.id === 'floor') continue;
+    const layer = layers.get(mesh.id) ?? layers.get(mesh.parent) ?? 'case';
+    const lift = pose[layer] ?? 0;
+    const min = mesh.bounds.min[1] + lift;
+    // The tallest possible full-strength peak bounds all positions and comparison states.
+    const max = mesh.id.startsWith('spike-') ? min + maxPeakHeight : mesh.bounds.max[1] + lift;
+    assert(min > floor + 0.01, `${label}: ${mesh.id} clears the floor`);
+    intervals[layer].push([min, max]);
+  }
+  const stack = Object.entries(intervals);
+  for (let i = 1; i < stack.length; i++) {
+    const [below, lower] = stack[i - 1], [above, upper] = stack[i];
+    assert(Math.min(...upper.map(([min]) => min)) > Math.max(...lower.map(([, max]) => max)) + 0.15,
+      `${label}: ${above} clears ${below}`);
+  }
+}
+for (const { pose, title } of PARTS) {
+  assert.equal(stepPose(CLOSED_POSE, pose, 0, false), pose, 'assembly opens directly to a separated pose');
+  assert.equal(stepPose(pose, CLOSED_POSE, 0, false), CLOSED_POSE, 'closing returns directly to assembly');
+  assertExploded(pose, title);
+  for (const { pose: next, title: nextTitle } of PARTS) {
+    let frame = pose;
+    for (let i = 0; i < 30; i++) {
+      frame = stepPose(frame, next, 1 / 60, false);
+      assertExploded(frame, `${title} to ${nextTitle}`);
+    }
+  }
+}
+console.log('Tarn exploded poses passed: floor clearance and separated case, coil, fluid and dome throughout the parts guide.');
+console.log('Tarn logic passed: visible band limits, dual field match, hold reset, direction bounds, settings and signal pairs.');
 
 const [clover, orange, buckwheat] = RECIPES;
 assert(clover.opening > orange.opening && orange.opening > buckwheat.opening);
