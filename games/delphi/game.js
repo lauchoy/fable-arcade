@@ -34,22 +34,20 @@ function mountModel(env, name, asset) {
     ...ids.map(id => ({ type: 'remove-node', id })),
     ...nodes.map(node => ({ type: 'add-node', node })),
   ];
+  const checkpoint = env.scene.checkpoint();
+  const revision = env.scene.revision;
   env.assets.set(key, asset);
   try {
-    env.scene.apply(ops, { expectedRevision: env.scene.revision });
-  } catch (error) {
-    env.assets.delete(key);
-    throw error;
-  }
-  try {
+    env.scene.apply(ops, { expectedRevision: revision });
     env.renderer.replaceParts(env.scene.parts);
   } catch (error) {
-    env.scene.apply([
-      ...nodes.map(({ id }) => ({ type: 'remove-node', id })),
-      ...ids.map(id => ({ type: 'add-node', node: env.nodes.get(id) })),
-    ], { expectedRevision: env.scene.revision });
     env.assets.delete(key);
+    if (env.scene.revision !== revision) {
+      env.scene.restore(checkpoint, { expectedRevision: env.scene.revision });
+    }
     throw error;
+  } finally {
+    env.scene.releaseCheckpoint(checkpoint);
   }
   for (const id of ids) { env.nodes.delete(id); env.base.delete(id); }
   for (const node of nodes) {
