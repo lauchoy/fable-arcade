@@ -307,8 +307,14 @@ async function playGame(browser, g) {
         drew = !!gl && c.width > 100 && !e.error;
         if (board) {
           const canvasRect = c.getBoundingClientRect(), boardRect = board.getBoundingClientRect();
+          const inset = window.tileRiver.getBoard()?.inset;
           canvasSizeOk = canvasRect.width > 100 && canvasRect.height > 100
-            && ['x', 'y', 'width', 'height'].every(key => Math.abs(canvasRect[key] - boardRect[key]) <= 1);
+            && !!inset && inset.left >= 0 && inset.top >= 0
+            && Math.abs(boardRect.left - canvasRect.left - inset.left) <= 1
+            && Math.abs(boardRect.top - canvasRect.top - inset.top) <= 1
+            && Math.abs(inset.width - boardRect.width) <= 1 && Math.abs(inset.height - boardRect.height) <= 1
+            && Math.abs(canvasRect.right - boardRect.right - inset.left) <= 1
+            && Math.abs(canvasRect.bottom - boardRect.bottom - inset.top) <= 1;
         }
       }
       return { frames: e.frame, fps: e.fps, drew, canvas: !!c, canvasSizeOk };

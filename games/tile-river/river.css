@@ -11,8 +11,8 @@ body[data-game="tile-river"] canvas#stage{position:fixed;inset:0;height:100%;opa
 .board-area{min-width:0}
 .banks{display:flex;justify-content:space-between;margin:0 8px 8px;color:#e1f6ff;font:bold 12px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.12em}
 .wall{position:relative;padding:6px;background:var(--brick);border:1px solid #e3d5b7;border-radius:9px;box-shadow:0 12px 36px #0005}
-#tiles{display:grid;gap:4px}
-#tiles [role="row"]{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+#tiles{--tile-gap:4px;display:grid;gap:var(--tile-gap)}
+#tiles [role="row"]{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--tile-gap)}
 #tiles button{display:block;position:relative;width:100%;aspect-ratio:1;min-height:0;padding:0;background:var(--sand);border:1px solid #faf5e7;box-shadow:inset 0 -3px #d5caae;overflow:hidden}
 #tiles button:hover{background:#fff9e8}
 #tiles button:focus-visible{outline-offset:-4px;z-index:2}
@@ -23,8 +23,8 @@ body[data-game="tile-river"] canvas#stage{position:fixed;inset:0;height:100%;opa
 #tiles button[data-bank="spring"]::after{left:0}
 #tiles button[data-bank="sea"]::after{right:0}
 #tiles svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
-#tiles[data-canvas-board]{position:relative}
-body[data-game="tile-river"] #tiles[data-canvas-board] canvas#stage{position:absolute;inset:0;width:100%;height:100%;opacity:1}
+#tiles[data-canvas-board]{position:relative;margin:calc((100% - 4 * var(--tile-gap)) * var(--frame-ratio))}
+body[data-game="tile-river"] #tiles[data-canvas-board] canvas#stage{position:absolute;top:calc(-1 * var(--frame-inset));left:calc(-1 * var(--frame-inset));width:calc(100% + 2 * var(--frame-inset));height:calc(100% + 2 * var(--frame-inset));opacity:1}
 #tiles[data-canvas-board] button{background:transparent;border-color:transparent;box-shadow:none}
 #tiles[data-canvas-board] button:hover{background:transparent}
 #tiles[data-canvas-board] button[aria-pressed="true"],#tiles[data-canvas-board] button[data-hint]{background:transparent;box-shadow:inset 0 0 0 3px #ffbd55}

@@ -72,7 +72,8 @@ export function river(e) {
   const grid = get('tiles'), boat = get('boat'), flow = get('flow'), nudge = get('nudge');
   const tiles = [], steps = [];
   let cursor = INLET, trace;
-  let boardSnapshot, boardKey, publishedBoard, canvasBoard = false;
+  let boardSnapshot, boardKey, publishedBoard, canvasBoard = false, frameMargin;
+  let dispatchingBoard = false;
   const boardResize = new ResizeObserver(resizeBoardCanvas);
   window.addEventListener('pagehide', () => boardResize.disconnect(), { once: true });
   for (let y = 0; y < SIZE; y++) {
@@ -123,32 +124,50 @@ export function river(e) {
   e.hide('boat');
 
   function resizeBoardCanvas() {
-    const { width, height } = grid.getBoundingClientRect();
+    const { left, top, width, height } = grid.getBoundingClientRect();
     if (!width || !height) return;
+    grid.style.setProperty('--frame-inset', getComputedStyle(grid).marginLeft);
+    const canvas = e.canvas.getBoundingClientRect();
     const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
-    const worldHeight = height * SIZE * TILE_PITCH / (width + gap);
+    const worldHeight = canvas.height * SIZE * TILE_PITCH / (width + gap);
     const distance = worldHeight / (2 * Math.tan(e.recipe.camera.fov * Math.PI / 360));
     e.camera = { ...e.recipe.camera, eye: [0, 0, distance] };
     resizeStage();
+    publishInset(Object.freeze({ left: left - canvas.left, top: top - canvas.top, width, height }));
   }
   function resizeStage() {
     e.w = e.canvas.clientWidth;
     e.h = e.canvas.clientHeight;
     e.renderer.resize();
   }
-  function setCanvasBoard(enabled) {
-    if (canvasBoard === enabled) return;
-    canvasBoard = enabled;
-    grid.toggleAttribute('data-canvas-board', enabled);
+  function setCanvasBoard(enabled, { margin = 0.5 } = {}) {
     if (enabled) {
-      grid.prepend(e.canvas);
+      if (!Number.isFinite(margin) || margin < 0) margin = 0.5;
+      if (canvasBoard && frameMargin === margin) return;
+      frameMargin = margin;
+      grid.style.setProperty('--frame-ratio', 1 / (2 + SIZE / margin));
+      if (!canvasBoard) {
+        canvasBoard = true;
+        grid.setAttribute('data-canvas-board', '');
+        grid.prepend(e.canvas);
+        boardResize.observe(grid);
+      }
       resizeBoardCanvas();
-      boardResize.observe(grid);
-    } else {
+    } else if (canvasBoard) {
+      canvasBoard = false;
+      grid.removeAttribute('data-canvas-board');
+      grid.style.removeProperty('--frame-ratio');
+      grid.style.removeProperty('--frame-inset');
       boardResize.disconnect();
       document.body.prepend(e.canvas);
       resizeStage();
+      publishInset(null);
     }
+  }
+  function publishInset(inset) {
+    const previous = boardSnapshot.inset;
+    if (inset === previous || (inset && previous && Object.keys(inset).every(key => inset[key] === previous[key]))) return;
+    publishSnapshot({ ...boardSnapshot, inset });
   }
   function publishBoard(wet) {
     if (publishedBoard === s.board && boardSnapshot.level === s.level) return;
@@ -156,12 +175,21 @@ export function river(e) {
     const cells = s.board.tiles.map(({ type, rotation, face }, index) => Object.freeze({
       type, rotation, face, wet: wet[index].size > 0, wetLanes: Object.freeze([...wet[index]].sort((a, b) => a - b)),
     }));
-    const next = Object.freeze({ size: SIZE, level: s.level, high: s.board.high, cells: Object.freeze(cells) });
+    publishSnapshot({ size: SIZE, level: s.level, high: s.board.high, cells: Object.freeze(cells), inset: boardSnapshot?.inset ?? null });
+  }
+  function publishSnapshot(next) {
     const key = JSON.stringify(next);
     if (key === boardKey) return;
     boardKey = key;
-    boardSnapshot = next;
-    window.dispatchEvent(new CustomEvent('tileriver:board', { detail: next }));
+    boardSnapshot = Object.freeze(next);
+    if (dispatchingBoard) return;
+    dispatchingBoard = true;
+    let dispatched;
+    do {
+      dispatched = boardSnapshot;
+      window.dispatchEvent(new CustomEvent('tileriver:board', { detail: dispatched }));
+    } while (dispatched !== boardSnapshot);
+    dispatchingBoard = false;
   }
   function moveCursor(i) {
     tiles[cursor].tabIndex = -1;
@@ -353,7 +381,7 @@ export function river(e) {
       }
     }
   }
-  window.tileRiver = Object.freeze({ getBoard: () => boardSnapshot, setCanvasBoard: enabled => setCanvasBoard(Boolean(enabled)) });
+  window.tileRiver = Object.freeze({ getBoard: () => boardSnapshot, setCanvasBoard: (enabled, options) => setCanvasBoard(Boolean(enabled), options) });
   loadWall();
   e.update = () => {
     if (!canvasBoard) e.camera = { ...e.recipe.camera, eye: [0, 0, 10.8 * Math.max(1, e.h / e.w)] };
