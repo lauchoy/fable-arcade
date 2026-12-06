@@ -16,8 +16,7 @@ async function loadStudioMap() {
   const { default: { rgbe } } = await import('./assets/studio-small-09.json', { with: { type: 'json' } });
   return createEnvironmentMap({
     ...parseRadianceHdr(Uint8Array.from(atob(rgbe), char => char.charCodeAt(0))),
-    intensity: 0.71,
-    rotation: 0.3665,
+    rotation: 1.44,
   });
 }
 
@@ -75,14 +74,14 @@ function streamDelphiAssets(env) {
     keyColor: [1, 1, 1],
     keyIntensity: .18,
     fillIntensity: .5,
-    ambientIntensity: 1.45,
+    ambientIntensity: 1.15,
     areaLights: [{
-      position: [-2.46, 5.08, 4.10],
-      direction: [3, -4, -5],
+      position: [-1.6, 4, 3.4],
+      direction: [1.6, -2.2, -3.4],
       width: 3.6,
       height: 3.6,
-      color: [1, .965, .91],
-      intensity: 54,
+      color: [1, .9, .75],
+      intensity: 91,
     }],
   };
   const modules = loadAgentSceneModules({

@@ -162,6 +162,8 @@ try {
   const mounted = await delphi.evaluate(() => {
     const env = window.__arcadeEnv;
     const marker = env.point('mark-0');
+    const gold = env.scene.parts.find(({ name, material }) => name.startsWith('studio-art/')
+      && material.metallic === 1 && material.map)?.material;
     env.hide('mark-0');
     return {
       assets: env.assets.size,
@@ -170,6 +172,8 @@ try {
       markerScale: env.nodes.get('mark-0').scale,
       scanY: env.point('scan')[1],
       hasPrototype: env.nodes.has('head'),
+      goldAtlases: gold && [gold.map, gold.metallicRoughnessMap, gold.normalMap]
+        .map(({ image, colorSpace }) => [image.width, image.height, colorSpace]),
       studioLighting: env.renderer.activeMap === env.light?.map && {
         size: [env.light.map.width, env.light.map.height],
         viewTransform: env.renderer.viewTransform,
@@ -184,6 +188,10 @@ try {
   assert.notEqual(mounted.scanY, 2.5, 'the authored scan still moves');
   assert.equal(mounted.hasPrototype, false, 'prototype geometry is not rendered under the GLBs');
   assert.deepEqual(mounted.studioLighting, { size: [512, 256], viewTransform: 'agx' });
+  if (delphiAssets) {
+    assert.deepEqual(mounted.goldAtlases, [[2048, 2048, 'srgb'], [2048, 2048, 'linear'], [2048, 2048, 'linear']],
+      'gold remains fully metallic and uses baked albedo, roughness and normal atlases');
+  }
   await delphi.close();
   console.log(`Delphi asset loader: plays before downloads finish; ${delphiAssets ? 'test exports' : 'fixture GLBs'} stream in, scan moves, markers remain interactive, and a missing scan GLB keeps only its fallback.`);
 

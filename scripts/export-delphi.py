@@ -13,7 +13,6 @@ import sys
 from pathlib import Path
 
 import bpy
-import numpy as np
 from mathutils import Vector
 
 GAME = Path(__file__).resolve().parents[1] / "games" / "delphi"
@@ -141,34 +140,51 @@ def bake(scene, objects):
     scene.render.bake.margin_type = "EXTEND"
     scene.render.bake.margin = 4
     images = {}
-    for channel, mode in (("Roughness", "ROUGHNESS"), ("Normal", "NORMAL"), ("Base Color", "EMIT")):
+    for channel in ("Normal", "Base Color", "Roughness"):
         image = bpy.data.images.new(f"Delphi · {channel}", SIZE, SIZE, alpha=False)
         if channel != "Base Color":
             image.colorspace_settings.name = "Non-Color"
         targets = []
+        surfaces = []
         for mat in source:
             tree = mat.node_tree
             nodes = tree.nodes
-            if mode == "EMIT":
+            if channel != "Normal":
                 shader = next(node for node in nodes if node.type == "BSDF_PRINCIPLED")
-                color = shader.inputs["Base Color"]
+                socket = shader.inputs[channel]
+                surface = next(node for node in nodes if node.type == "OUTPUT_MATERIAL"
+                               and node.is_active_output).inputs["Surface"]
                 emission = nodes.new("ShaderNodeEmission")
-                if color.is_linked:
-                    tree.links.new(color.links[0].from_socket, emission.inputs["Color"])
+                if socket.is_linked:
+                    baked = socket.links[0].from_socket
+                    if channel == "Base Color" and mat["Delphi scene material id"] == "marble":
+                        grade = next(node.color_ramp for node in nodes
+                                     if node.label == "Scan-driven finish grade")
+                        soften = nodes.new("ShaderNodeMixRGB")
+                        soften.inputs[0].default_value = (
+                            .24 if mat.get("Delphi kit variant") == "UV-cut architectural marble" else .16)
+                        tree.links.new(baked, soften.inputs[1])
+                        soften.inputs[2].default_value = grade.elements[-1].color
+                        baked = soften.outputs["Color"]
+                    tree.links.new(baked, emission.inputs["Color"])
                 else:
-                    emission.inputs["Color"].default_value = color.default_value
-                surface = next(node for node in nodes if node.type == "OUTPUT_MATERIAL" and node.is_active_output)
-                tree.links.new(emission.outputs[0], surface.inputs["Surface"])
+                    value = socket.default_value
+                    emission.inputs["Color"].default_value = (value, value, value, 1) if channel == "Roughness" else value
+                surfaces.append((tree, surface, surface.links[0].from_socket, emission))
+                tree.links.new(emission.outputs[0], surface)
             targets.append((nodes, nodes.new("ShaderNodeTexImage")))
             targets[-1][1].image = image
             nodes.active = targets[-1][1]
-        result = bpy.ops.object.bake(type=mode, uv_layer=ATLAS)
+        result = bpy.ops.object.bake(type="NORMAL" if channel == "Normal" else "EMIT", uv_layer=ATLAS)
         if result != {"FINISHED"}:
             raise RuntimeError(f"Cannot bake {channel}")
         image.pack()
         images[channel] = image
         for nodes, node in targets:
             nodes.remove(node)
+        for tree, surface, original, emission in surfaces:
+            tree.nodes.remove(emission)
+            tree.links.new(original, surface)
 
     return images
 
@@ -284,22 +300,28 @@ def scan_marker(scene, objects):
     return [*objects, obj]
 
 
-def export_environment(path, scene, world):
-    """Use the kit's CC0 Poly Haven studio_small_09 scan at reflection-map resolution."""
-    env = next(node.image for node in world.node_tree.nodes if node.type == "TEX_ENVIRONMENT").copy()
-    env.scale(512, 256)
-    mix = next(node for node in world.node_tree.nodes if node.type == "MIX_RGB")
-    factor = mix.inputs[0].default_value
-    pixels = np.empty(len(env.pixels), dtype=np.float32)
-    env.pixels.foreach_get(pixels)
-    rgb = pixels.reshape(-1, 4)[:, :3]
-    rgb[:] = rgb * (1 - factor) + np.array(mix.inputs[2].default_value[:3]) * factor
-    env.pixels.foreach_set(pixels)
+def export_environment(path, world):
+    """Render the kit's Poly Haven world graph into linear radiance, including its rotation and fill."""
+    scene = bpy.data.scenes.new("Delphi environment export")
+    scene.world = world
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 1
+    scene.cycles.use_denoising = False
+    camera = bpy.data.cameras.new("Studio environment")
+    camera.type = "PANO"
+    camera.panorama_type = "EQUIRECTANGULAR"
+    scene.camera = bpy.data.objects.new(camera.name, camera)
+    scene.collection.objects.link(scene.camera)
+    scene.camera.rotation_euler.x = math.pi / 2
+    scene.render.resolution_x, scene.render.resolution_y = 512, 256
+    scene.render.resolution_percentage = 100
     scene.view_settings.view_transform = "Raw"
     scene.render.image_settings.file_format = "HDR"
     with tempfile.TemporaryDirectory() as tmp:
         hdr = Path(tmp) / "studio-small-09.hdr"
-        env.save_render(str(hdr), scene=scene)
+        scene.render.filepath = str(hdr)
+        if bpy.ops.render.render(scene=scene.name, write_still=True) != {"FINISHED"}:
+            raise RuntimeError("Cannot render Delphi environment")
         rgbe = base64.b64encode(hdr.read_bytes()).decode("ascii")
     path.write_text(json.dumps({
         "source": "https://polyhaven.com/a/studio_small_09",
@@ -329,6 +351,7 @@ def verify_studio(gltf):
             assert min(material["emissiveFactor"]) > 0
             continue
         assert pbr.get("baseColorTexture") and pbr.get("metallicRoughnessTexture")
+        assert pbr.get("metallicFactor", 1) == ("gold" in material["name"])
         assert material["normalTexture"]["scale"] <= .5
 
 
@@ -385,7 +408,7 @@ def main():
     marker = export_objects(output / "marker.glb", scan_marker(scene, templates["scan-marker"]))
     outline = next(mat for mat in marker["materials"] if mat["name"] == "Amber · dark outline")
     assert "KHR_materials_unlit" in outline["extensions"]
-    export_environment(output / "studio-small-09.json", scene, world)
+    export_environment(output / "studio-small-09.json", world)
     bpy.data.collections.remove(source)
 
 
