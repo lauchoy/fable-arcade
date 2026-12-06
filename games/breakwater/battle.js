@@ -1,7 +1,7 @@
 import { clamp, mix, quat } from '../shared/scene-runtime.js';
 import { moveCircle, segmentBox } from '../shared/worlds.js';
 import {
-  LOCKER, MAGAZINE, POINTS, SMOKE_SECONDS, SQUAD_HOME, SQUAD_SECONDS, VEHICLE, VEHICLE_LENGTH, VEHICLE_WRECK,
+  LOCKER, MAGAZINE, POINTS, SMOKE_SECONDS, SQUAD_COLUMN_SPACING, SQUAD_HOME, SQUAD_SECONDS, VEHICLE, VEHICLE_LENGTH, VEHICLE_WRECK,
   advanceCapture, deploySmoke, enterPoint, flatDistance, guardsLeft, ringOf, toggleLauncher,
 } from './operation.js';
 
@@ -238,7 +238,8 @@ export function battle(e, presentation, start, lifecycle) {
     const firstSquadRow = Math.min(s.player[2] + 2, lastSquadRow - squadRowSpacing);
     for (let i = 0; i < SQUAD_HOME.length; i++) {
       const progress = s.squad / SQUAD_SECONDS;
-      const formation = [s.player[0] - 3.2 + (i % 3) * 0.85, 0, firstSquadRow + Math.floor(i / 3) * squadRowSpacing];
+      const formation = [s.player[0] - 3.9 + (i % 3) * SQUAD_COLUMN_SPACING, 0,
+        firstSquadRow + Math.floor(i / 3) * squadRowSpacing];
       e.set('squad-' + i, {
         translation: s.area === 2 ? pointAt(SQUAD_HOME[i], squadYard[i], progress) : formation,
         rotation: quat([0, 1, 0], Math.PI),

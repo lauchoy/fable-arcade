@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  HOLD_SECONDS, LOCKER, MAGAZINE, RING_RADIUS, SMOKE_SECONDS, SQUAD_HOME, SQUAD_SECONDS, VEHICLE, VEHICLE_LENGTH, VEHICLE_WRECK,
+  HOLD_SECONDS, LOCKER, MAGAZINE, RING_RADIUS, SMOKE_SECONDS, SQUAD_COLUMN_SPACING, SQUAD_HOME, SQUAD_SECONDS,
+  VEHICLE, VEHICLE_LENGTH, VEHICLE_WRECK,
   advanceCapture, checkpoint, decodeCheckpoint, flatDistance,
   deploySmoke, enterPoint, namedStart, ringOf, toggleLauncher,
 } from './operation.js';
@@ -43,6 +44,9 @@ assert.equal(state.ammo, MAGAZINE);
 assert.equal(state.launcher, false);
 
 enterPoint(state, 2);
+const arm = node('squad-0-arm-1');
+const squadWidth = 2 * arm.translation[0] + arm.scale[0];
+assert.ok(SQUAD_COLUMN_SPACING > squadWidth, 'adjacent squad members leave room for their arms');
 for (const id of ['enemy-4', 'enemy-5']) {
   assert.ok(SQUAD_HOME.every(position => flatDistance(position, node(id).translation) > 1.3),
     id + ' spawns clear of the squad');

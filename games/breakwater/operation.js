@@ -8,7 +8,10 @@ export const VEHICLE = [0, 0, -18];
 export const VEHICLE_WRECK = [3, 0, -18.4];
 export const VEHICLE_LENGTH = 3.5;
 export const RING_RADIUS = 1.5;
-export const SQUAD_HOME = Array.from({ length: 6 }, (_, i) => [-4.4 + (i % 3) * 0.8, 0, -24.1 + Math.floor(i / 3) * 0.65]);
+export const SQUAD_COLUMN_SPACING = 1.2;
+export const SQUAD_HOME = Array.from({ length: 6 }, (_, i) => [
+  -5.5 + (i % 3) * SQUAD_COLUMN_SPACING, 0, -24.1 + Math.floor(i / 3) * 0.65,
+]);
 export const SMOKE_SECONDS = 8;
 export const HOLD_SECONDS = 1.5;
 export const SQUAD_SECONDS = 2.2;
