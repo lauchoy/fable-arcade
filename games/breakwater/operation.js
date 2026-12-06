@@ -5,7 +5,7 @@ export const POINTS = [
 ];
 export const LOCKER = [-1.8, 0, -12];
 export const VEHICLE = [0, 0, -18];
-export const VEHICLE_WRECK = [3, 0, -18.4];
+export const VEHICLE_WRECK = [3, 0, -20.25];
 export const VEHICLE_LENGTH = 3.5;
 export const RING_RADIUS = 1.5;
 export const SQUAD_COLUMN_SPACING = 1.2;

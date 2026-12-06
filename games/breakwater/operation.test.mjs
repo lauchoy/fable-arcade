@@ -27,6 +27,9 @@ assert.equal(state.capture, 0, 'leaving the ring interrupts the hold');
 enterPoint(state, 1, true);
 assert.ok(Math.max(VEHICLE[2], VEHICLE_WRECK[2]) + VEHICLE_LENGTH / 2 < ringOf(state)[2] - RING_RADIUS,
   'both vehicle poses leave the bridge capture ring clear');
+const divider = node('divider-1-1');
+assert.ok(VEHICLE_WRECK[2] + VEHICLE_LENGTH / 2 < divider.translation[2] - divider.scale[2] / 2,
+  'the wreck sits clear of the bridge divider');
 assert.equal(state.health, 18);
 assert.equal(state.ammo, 1);
 assert.match(toggleLauncher(state), /marked launcher crate/);
