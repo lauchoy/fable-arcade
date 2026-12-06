@@ -13,11 +13,12 @@ import sys
 from pathlib import Path
 
 import bpy
+import numpy as np
 from mathutils import Vector
 
 GAME = Path(__file__).resolve().parents[1] / "games" / "delphi"
 ATLAS = "Game atlas"
-SIZE = 1024
+SIZE = 2048
 
 
 def xyz(v):
@@ -63,7 +64,7 @@ def export_objects(path, objects, tangents=False, webp=False):
                                        use_selection=True, export_tangents=tangents,
                                        export_animations=False, export_yup=True,
                                        export_image_format="WEBP" if webp else "AUTO",
-                                       export_image_quality=90)
+                                       export_image_quality=95)
     if result != {"FINISHED"}:
         raise RuntimeError(f"Cannot export {path}")
     with path.open("rb") as stream:
@@ -111,7 +112,7 @@ def mesh_templates(scene, parts):
     return source, templates
 
 
-def bake(scene, objects, pale_marble_parts):
+def bake(scene, objects):
     select(objects)
     for obj in objects:
         layer = obj.data.uv_layers.new(name=ATLAS, do_init=False)
@@ -122,15 +123,7 @@ def bake(scene, objects, pale_marble_parts):
     bpy.ops.uv.smart_project(island_margin=.012)
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    pale_marble = {}
-    for obj in pale_marble_parts:
-        for i, mat in enumerate(obj.data.materials):
-            if mat["Delphi scene material id"] == "marble":
-                if mat not in pale_marble:
-                    pale_marble[mat] = mat.copy()
-                obj.data.materials[i] = pale_marble[mat]
     source = {mat for obj in objects for mat in obj.data.materials}
-    clean_marble = set(pale_marble.values())
     # Use the near-surface finish for view-driven controls that cannot survive baking.
     for material in source:
         tree = material.node_tree
@@ -164,12 +157,6 @@ def bake(scene, objects, pale_marble_parts):
                     tree.links.new(color.links[0].from_socket, emission.inputs["Color"])
                 else:
                     emission.inputs["Color"].default_value = color.default_value
-                if mat["Delphi scene material id"] == "marble":
-                    soften = nodes.new("ShaderNodeMixRGB")
-                    soften.inputs[0].default_value = .91 if mat in clean_marble else .52
-                    soften.inputs[2].default_value = (.77, .775, .772, 1)
-                    tree.links.new(color.links[0].from_socket, soften.inputs[1])
-                    tree.links.new(soften.outputs["Color"], emission.inputs["Color"])
                 surface = next(node for node in nodes if node.type == "OUTPUT_MATERIAL" and node.is_active_output)
                 tree.links.new(emission.outputs[0], surface.inputs["Surface"])
             targets.append((nodes, nodes.new("ShaderNodeTexImage")))
@@ -300,7 +287,14 @@ def scan_marker(scene, objects):
 def export_environment(path, scene, world):
     """Use the kit's CC0 Poly Haven studio_small_09 scan at reflection-map resolution."""
     env = next(node.image for node in world.node_tree.nodes if node.type == "TEX_ENVIRONMENT").copy()
-    env.scale(256,128)
+    env.scale(512, 256)
+    mix = next(node for node in world.node_tree.nodes if node.type == "MIX_RGB")
+    factor = mix.inputs[0].default_value
+    pixels = np.empty(len(env.pixels), dtype=np.float32)
+    env.pixels.foreach_get(pixels)
+    rgb = pixels.reshape(-1, 4)[:, :3]
+    rgb[:] = rgb * (1 - factor) + np.array(mix.inputs[2].default_value[:3]) * factor
+    env.pixels.foreach_set(pixels)
     scene.view_settings.view_transform = "Raw"
     scene.render.image_settings.file_format = "HDR"
     with tempfile.TemporaryDirectory() as tmp:
@@ -357,8 +351,7 @@ def main():
     source, templates = mesh_templates(scene, parts)
     static = list(layout(recipe))
     surfaces = [obj for key in dict.fromkeys(key for key, _, _ in static) for obj in templates[key]]
-    pale_marble_parts = [obj for key in ("bust", "column", "capital") for obj in templates[key]]
-    materials = pbr_materials(bake(scene, surfaces, pale_marble_parts))
+    materials = pbr_materials(bake(scene, surfaces))
     for obj in surfaces:
         for i, material in enumerate(obj.data.materials):
             key = "inlay" if material.get("Delphi kit variant") == "Polished ivory inlay" else (
