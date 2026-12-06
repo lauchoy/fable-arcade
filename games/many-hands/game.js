@@ -1,7 +1,8 @@
 import { boot } from '../shared/scene-runtime.js';
 import { manyHands } from './many-hands.js';
+import { loadManyHandsAssets } from './asset-loader.js';
 
-boot('many-hands', manyHands).then(() => {
+boot('many-hands', manyHands, { loadAssets: loadManyHandsAssets }).then(() => {
   document.querySelector('#loading').hidden = true;
 }).catch(error => {
   console.error(error);
