@@ -1,5 +1,5 @@
 import { boot } from '../shared/scene-runtime.js';
-import { loadBreakwaterAssets } from './asset-loader.js';
+import { loadBreakwaterAssets, streamBreakwaterAssets } from './asset-loader.js';
 import { battle } from './battle.js';
 import { CHECKPOINT_KEY, checkpoint, decodeCheckpoint, namedStart } from './operation.js';
 import { hud, store } from './presentation.js';
@@ -38,6 +38,7 @@ boot('breakwater', e => {
 }, loadBreakwaterAssets).then(e => {
   byId('loading').hidden = true;
   if (!e.auto && !e.frozen) e.canvas.focus({ preventScroll: true });
+  streamBreakwaterAssets(e);
 }).catch(error => {
   console.error(error);
   byId('loading-message').textContent = 'The harbour could not open. Breakwater needs WebGL2. Enable hardware acceleration or try another browser, then try again.';

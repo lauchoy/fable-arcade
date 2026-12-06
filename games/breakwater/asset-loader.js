@@ -1,4 +1,5 @@
 import { createSharedTextures, loadGltf } from '../../assets/67js/gltf.js';
+import { loadAgentSceneModules } from '../../assets/67js/agent-scene.js';
 import { quat } from '../shared/scene-runtime.js';
 
 const identity = [0, 0, 0, 1];
@@ -16,7 +17,6 @@ const kit = {
   'breakaway-panel': { anchor: /^tower-face-/, translation: [0, -.5, 0], rotation: yaw(Math.PI), scale: [1/.9, 1/.9, 1/.4] },
   'squad-trooper': {},
 };
-const entries = [...Object.keys(kit).map(name => ['kit', name]), ...staticScenes.map(name => ['scenes', name])];
 
 function localAssetId(name) {
   const bytes = new TextEncoder().encode(name);
@@ -35,7 +35,7 @@ function addLighting(recipe) {
     }))));
 }
 
-function planModel(folder, name, model, nodes) {
+function planModel(folder, name, model, nodes, staticParts) {
   const assets = new Map([[localAssetId(folder + '/' + name) + ':0', model]]);
   const additions = [];
   const replacements = new Map();
@@ -48,7 +48,9 @@ function planModel(folder, name, model, nodes) {
   }
   const part = folder + '/' + name;
   if (folder === 'scenes') {
-    mount(name + '-model', part);
+    const dressing = 'static-dressing';
+    assets.set(localAssetId(dressing) + ':0', { parts: [...staticParts, ...model.parts], animations: [] });
+    mount(dressing, dressing);
     if (name === 'route') for (const node of nodes) {
       if (/^(floor|(?:left|right|back|end)-wall|divider-|cover-|lamp-|house-|window-)/.test(node.id)) strip(node);
     }
@@ -95,10 +97,10 @@ function planModel(folder, name, model, nodes) {
   return { assets, additions, replacements };
 }
 
-async function getModel(folder, name, sharedTextures) {
+async function getModel(folder, name, sharedTextures, signal) {
   const url = new URL(`./assets/${folder}/${name}.glb`, import.meta.url);
   const model = await loadGltf(url.href, {
-    sharedTextures, maxTexturePixels: folder === 'scenes' ? 750_000 : 350_000,
+    sharedTextures, signal, maxTexturePixels: folder === 'scenes' ? 750_000 : 350_000,
   });
   if (!model.parts.length) {
     model.dispose();
@@ -107,23 +109,94 @@ async function getModel(folder, name, sharedTextures) {
   return model;
 }
 
-export async function loadBreakwaterAssets(recipe) {
+export function loadBreakwaterAssets(recipe) {
   addLighting(recipe);
-  const assets = new Map();
+  return new Map();
+}
+
+function install(env, { assets, additions, replacements }) {
+  const previousAssets = new Map([...assets.keys()].map(id => [id, env.assets.get(id)]));
+  const revision = env.scene.revision;
+  const ops = [];
+  for (const [id, node] of replacements) {
+    if (/^zone-\d$/.test(id)) {
+      const current = env.nodes.get(id).scale;
+      node.scale = current.map((value, axis) => value / env.base.get(id).scale[axis]);
+    }
+    ops.push({ type: 'remove-node', id }, { type: 'add-node', node });
+  }
+  for (const node of additions) {
+    if (env.nodes.has(node.id)) ops.push({ type: 'set-node', id: node.id, asset: node.asset });
+    else ops.push({ type: 'add-node', node });
+  }
+  for (const [id, asset] of assets) env.assets.set(id, asset);
+  try {
+    const batchSize = 2 * Math.floor(env.scene.limits.maxOperations / 2);
+    for (let i = 0; i < ops.length; i += batchSize) {
+      env.scene.apply(ops.slice(i, i + batchSize), { expectedRevision: env.scene.revision });
+    }
+    env.renderer.replaceParts(env.scene.parts);
+  } catch (error) {
+    for (const [id, asset] of previousAssets) {
+      if (asset) env.assets.set(id, asset);
+      else env.assets.delete(id);
+    }
+    if (env.scene.revision !== revision) {
+      env.scene.restoreRevision(revision, { expectedRevision: env.scene.revision });
+      env.renderer.updateParts(env.scene.parts);
+    }
+    throw error;
+  }
+  for (const node of [...replacements.values(), ...additions]) {
+    env.nodes.set(node.id, structuredClone(node));
+    const base = structuredClone(node);
+    if (/^zone-\d$/.test(node.id)) base.scale = unit;
+    env.base.set(node.id, base);
+  }
+}
+
+export function streamBreakwaterAssets(env) {
+  const controller = new AbortController();
+  env.assets.set('breakwater-stream', { dispose: () => controller.abort() });
+  requestAnimationFrame(() => {
+    if (!controller.signal.aborted) void streamModels(env, controller.signal);
+  });
+}
+
+async function streamModels(env, signal) {
   const sharedTextures = createSharedTextures();
-  for (let i = 0; i < entries.length; i += 4) {
-    await Promise.all(entries.slice(i, i + 4).map(async ([folder, name]) => {
+  const firstScene = staticScenes[env.state.area + 1];
+  const priorities = [['kit', 'capture-ring'], ['scenes', 'route'], ['scenes', firstScene],
+    ...Object.keys(kit).filter(name => name !== 'capture-ring').map(name => ['kit', name]),
+    ...staticScenes.slice(1).filter(name => name !== firstScene).map(name => ['scenes', name])];
+  let staticParts = [];
+  try {
+    await Promise.all([
+      loadAgentSceneModules({ nodes: [{ asset: {} }] }),
+      import('../../assets/67js/replace-textured-parts.js'),
+    ]);
+  } catch (error) {
+    console.warn('Breakwater models unavailable:', error.message);
+    return;
+  }
+  async function worker() {
+    while (priorities.length && !signal.aborted) {
+      const [folder, name] = priorities.shift();
       let model;
       try {
-        model = await getModel(folder, name, sharedTextures);
-        const plan = planModel(folder, name, model, recipe.nodes);
-        for (const [id, asset] of plan.assets) assets.set(id, asset);
-        recipe.nodes = recipe.nodes.map(node => plan.replacements.get(node.id) || node).concat(plan.additions);
+        model = await getModel(folder, name, sharedTextures, signal);
+        if (signal.aborted) {
+          model.dispose();
+          return;
+        }
+        const plan = planModel(folder, name, model, env.nodes.values(), staticParts);
+        install(env, plan);
+        if (folder === 'scenes') staticParts = [...staticParts, ...model.parts];
       } catch (error) {
         model?.dispose();
-        console.warn('Breakwater asset skipped:', name, error.message);
+        if (!signal.aborted) console.warn('Breakwater asset skipped:', name, error.message);
       }
-    }));
+    }
   }
-  return assets;
+  await Promise.all([worker(), worker(), worker()]);
 }
