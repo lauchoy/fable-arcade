@@ -1,0 +1,259 @@
+"""Blender: -b --python-exit-code 1 --python scripts/export-delphi.py -- --kit /path/to/DelphiKit.blend --out-dir /tmp/delphi
+
+Pass --final instead of --out-dir only after the kit passes independent review.
+"""
+
+import argparse
+import json
+import struct
+import sys
+from pathlib import Path
+
+import bpy
+from mathutils import Vector
+
+GAME = Path(__file__).resolve().parents[1] / "games" / "delphi"
+ATLAS = "Game atlas"
+SIZE = 1024
+
+
+def xyz(v):
+    return Vector((v[0], -v[2], v[1]))
+
+
+def layout(recipe):
+    nodes = {n["id"]: n for n in recipe["nodes"]}
+
+    def at(key):
+        return xyz(nodes[key]["translation"])
+
+    floor = at("floor") + Vector((0, 0, nodes["floor"]["scale"][1] / 2))
+    wall = at("studio-backdrop")
+    wall.y -= nodes["studio-backdrop"]["scale"][2] / 2
+    wall.z -= nodes["studio-backdrop"]["scale"][1] / 2
+    cap_top = nodes["plinth-top"]["translation"][1] + nodes["plinth-top"]["scale"][1] / 2
+    yield from [
+        ("floor", "floor", floor),
+        ("backdrop", "studio-backdrop", wall),
+        ("plinth", "plinth", floor),
+        ("bust", "bust", floor + Vector((0, 0, cap_top))),
+        ("lettering", "name", at("name")),
+    ]
+    for side in (-1, 1):
+        column = at(f"column-{side}")
+        column.z = floor.z
+        yield "column", f"column-{side}", column
+        # Seat the kit capital on the kit shaft's necking.
+        yield "capital", f"capital-{side}", column + Vector((0, 0, 2.82))
+
+
+def select(objects):
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in objects:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
+
+
+def export_objects(path, objects, tangents=False, webp=False):
+    select(objects)
+    result = bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB",
+                                       use_selection=True, export_tangents=tangents,
+                                       export_animations=False, export_yup=True,
+                                       export_image_format="WEBP" if webp else "AUTO",
+                                       export_image_quality=90)
+    if result != {"FINISHED"}:
+        raise RuntimeError(f"Cannot export {path}")
+    with path.open("rb") as stream:
+        magic, version, total, length, tag = struct.unpack("<4sIII4s", stream.read(20))
+        assert (magic, version, total, tag) == (b"glTF", 2, path.stat().st_size, b"JSON")
+        gltf = json.loads(stream.read(length))
+    assert all("bufferView" in image and "uri" not in image for image in gltf.get("images", []))
+    print(f"{path.name}: {total:,} bytes, {len(gltf['meshes'])} unique meshes", flush=True)
+    return gltf
+
+
+def mesh_templates(scene, parts):
+    source = bpy.data.collections.new("Bake source meshes")
+    scene.collection.children.link(source)
+    templates = {}
+    materials = {}
+    for key, collection in parts.items():
+        scene.collection.children.link(collection)
+        bpy.context.view_layer.update()
+        graph = bpy.context.evaluated_depsgraph_get()
+        templates[key] = []
+        for original in collection.all_objects:
+            evaluated = original.evaluated_get(graph)
+            mesh = bpy.data.meshes.new_from_object(evaluated, preserve_all_data_layers=True,
+                                                   depsgraph=graph)
+            obj = bpy.data.objects.new(original.name, mesh)
+            obj.matrix_world = original.matrix_world
+            templates[key].append(obj)
+            source.objects.link(obj)
+            if key not in {"scan-marker", "scan-plane"} and any(p.loop_total > 4 for p in mesh.polygons):
+                modifier = obj.modifiers.new("Triangulate atlas n-gons", "TRIANGULATE")
+                modifier.min_vertices = 5
+                bpy.context.view_layer.objects.active = obj
+                bpy.ops.object.modifier_apply(modifier=modifier.name)
+                mesh = obj.data
+            for idx, material in enumerate(mesh.materials):
+                if material.library:
+                    if material not in materials:
+                        local = material.copy()
+                        if local.library:
+                            local.make_local()
+                        materials[material] = local
+                    mesh.materials[idx] = materials[material]
+        scene.collection.children.unlink(collection)
+    return source, templates
+
+
+def bake(scene, objects):
+    select(objects)
+    for obj in objects:
+        layer = obj.data.uv_layers.new(name=ATLAS, do_init=False)
+        obj.data.uv_layers.active = layer
+        layer.active_render = True
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(island_margin=.012)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    source = {mat for obj in objects for mat in obj.data.materials}
+    # Use the near-surface finish for view-driven controls that cannot survive baking.
+    for material in source:
+        tree = material.node_tree
+        neutral = tree.nodes.new("ShaderNodeValue")
+        neutral.outputs[0].default_value = 1
+        for node in list(tree.nodes):
+            if node.label in {"Soften granular relief at the silhouette", "Grazing floor grain suppression"}:
+                for link in list(node.outputs[0].links):
+                    dest = link.to_socket
+                    tree.links.remove(link)
+                    tree.links.new(neutral.outputs[0], dest)
+
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 1
+    scene.render.bake.margin_type = "EXTEND"
+    scene.render.bake.margin = 4
+    images = {}
+    for channel, mode in (("Roughness", "ROUGHNESS"), ("Normal", "NORMAL"), ("Base Color", "EMIT")):
+        image = bpy.data.images.new(f"Delphi · {channel}", SIZE, SIZE, alpha=False)
+        if channel != "Base Color":
+            image.colorspace_settings.name = "Non-Color"
+        targets = []
+        for mat in source:
+            tree = mat.node_tree
+            nodes = tree.nodes
+            if mode == "EMIT":
+                shader = next(node for node in nodes if node.type == "BSDF_PRINCIPLED")
+                color = shader.inputs["Base Color"]
+                emission = nodes.new("ShaderNodeEmission")
+                if color.is_linked:
+                    tree.links.new(color.links[0].from_socket, emission.inputs["Color"])
+                else:
+                    emission.inputs["Color"].default_value = color.default_value
+                surface = next(node for node in nodes if node.type == "OUTPUT_MATERIAL" and node.is_active_output)
+                tree.links.new(emission.outputs[0], surface.inputs["Surface"])
+            targets.append((nodes, nodes.new("ShaderNodeTexImage")))
+            targets[-1][1].image = image
+            nodes.active = targets[-1][1]
+        result = bpy.ops.object.bake(type=mode, uv_layer=ATLAS)
+        if result != {"FINISHED"}:
+            raise RuntimeError(f"Cannot bake {channel}")
+        image.pack()
+        images[channel] = image
+        for nodes, node in targets:
+            nodes.remove(node)
+
+    return images
+
+
+def pbr_materials(images):
+    output = {}
+    for metal, name in ((False, "Delphi · mineral finishes"), (True, "Delphi · polished gold")):
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        tree = mat.node_tree
+        shader = tree.nodes.get("Principled BSDF")
+        shader.inputs["Metallic"].default_value = float(metal)
+        for channel, image in images.items():
+            tex = tree.nodes.new("ShaderNodeTexImage")
+            tex.image = image
+            value = tex.outputs["Color"]
+            if channel == "Normal":
+                normal = tree.nodes.new("ShaderNodeNormalMap")
+                tree.links.new(value, normal.inputs["Color"])
+                value = normal.outputs["Normal"]
+            tree.links.new(value, shader.inputs[channel])
+        output[metal] = mat
+    return output
+
+
+def verify_studio(gltf):
+    assert all("TANGENT" in primitive["attributes"]
+               for mesh in gltf["meshes"] for primitive in mesh["primitives"])
+    by_name = {node["name"]: node for node in gltf["nodes"]}
+    for piece in ("column", "capital"):
+        copies = []
+        for side in (-1, 1):
+            root = by_name[f"{piece}-{side}"]
+            children = [gltf["nodes"][idx] for idx in root["children"]]
+            copies.append(sorted(node["mesh"] for node in children))
+        assert copies[0] and copies[0] == copies[1], copies
+    assert len(gltf["images"]) == 3
+    assert all(image["mimeType"] == "image/webp" for image in gltf["images"])
+    for material in gltf["materials"]:
+        pbr = material["pbrMetallicRoughness"]
+        assert pbr.get("baseColorTexture") and pbr.get("metallicRoughnessTexture")
+        assert material.get("normalTexture")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kit", type=Path, required=True)
+    destination = parser.add_mutually_exclusive_group(required=True)
+    destination.add_argument("--out-dir", type=Path, help="Test output outside the repo")
+    destination.add_argument("--final", action="store_true", help="Write reviewed assets to the game")
+    args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
+    output = GAME / "assets" if args.final else args.out_dir.resolve()
+    if not args.final and output.is_relative_to(GAME.parents[1]):
+        parser.error("use --final to export into the game repository")
+    recipe = json.loads((GAME / "scene.json").read_text())
+    bpy.ops.wm.open_mainfile(filepath=str(args.kit.resolve()))
+    parts = {item["part_id"]: item for item in bpy.data.collections if "part_id" in item}
+    scene = bpy.data.scenes.new("Delphi export")
+    bpy.context.window.scene = scene
+    source, templates = mesh_templates(scene, parts)
+    static = list(layout(recipe))
+    surfaces = [obj for key in dict.fromkeys(key for key, _, _ in static) for obj in templates[key]]
+    materials = pbr_materials(bake(scene, surfaces))
+    for obj in surfaces:
+        for i, material in enumerate(obj.data.materials):
+            obj.data.materials[i] = materials[material["Delphi scene material id"] == "gold"]
+        for layer in list(obj.data.uv_layers):
+            if layer.name != ATLAS:
+                obj.data.uv_layers.remove(layer)
+
+    studio = []
+    for key, name, origin in static:
+        root = bpy.data.objects.new(name, None)
+        scene.collection.objects.link(root)
+        root.location = origin
+        studio.append(root)
+        for obj in templates[key]:
+            copy = obj.copy()
+            scene.collection.objects.link(copy)
+            copy.parent = root
+            studio.append(copy)
+
+    output.mkdir(parents=True, exist_ok=True)
+    verify_studio(export_objects(output / "studio.glb", studio, tangents=True, webp=True))
+    scan = export_objects(output / "scan.glb", templates["scan-plane"])
+    assert len(scan["images"]) == 2 and all(m.get("alphaMode") == "BLEND" for m in scan["materials"])
+    export_objects(output / "marker.glb", templates["scan-marker"])
+    bpy.data.collections.remove(source)
+
+
+if __name__ == "__main__":
+    main()

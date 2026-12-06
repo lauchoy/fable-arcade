@@ -98,17 +98,69 @@ try {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    const requests = [];
+    if (id === 'delphi') {
+      await page.route('**/games/delphi/assets/*.glb', route => {
+        const file = path.basename(new URL(route.request().url()).pathname);
+        requests.push(file);
+        return route.fulfill(file === 'scan.glb' ? { body: 'not a GLB' } : {
+          contentType: 'model/gltf-binary', path: GLB_FILE,
+        });
+      });
+    }
     await page.goto(`http://127.0.0.1:${PORT}/games/${id}/index.html?t=1`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__arcadeEnv?.frame > 0, null, { timeout: 25000 });
     const info = await page.evaluate(() => ({
       frame: window.__arcadeEnv.frame,
-      error: window.__arcadeEnv.error || null
+      error: window.__arcadeEnv.error || null,
+      originalDelphi: window.__arcadeEnv.assets === null && window.__arcadeEnv.nodes.has('head'),
     }));
     assert.deepEqual(errors, [], `${id}: unexpected errors`);
     assert(info.frame > 0, `${id}: expected rendered frames`);
     assert.equal(info.error, null, `${id}: unexpected runtime error`);
+    if (id === 'delphi') {
+      assert.deepEqual(requests, ['studio.glb', 'marker.glb', 'scan.glb']);
+      assert(info.originalDelphi, 'a partial load failure leaves the original recipe playable');
+    }
     await page.close();
   }
+
+  const delphi = await browser.newPage();
+  const delphiErrors = [];
+  delphi.on('pageerror', error => delphiErrors.push(error.message));
+  delphi.on('console', msg => { if (msg.type() === 'error') delphiErrors.push(msg.text()); });
+  const delphiAssets = process.env.DELPHI_TEST_EXPORT_DIR;
+  await delphi.route('**/games/delphi/assets/*.glb', route => {
+    const file = path.basename(new URL(route.request().url()).pathname);
+    return route.fulfill({
+      contentType: 'model/gltf-binary',
+      path: delphiAssets ? path.join(delphiAssets, file) : GLB_FILE,
+    });
+  });
+  await delphi.goto(`http://127.0.0.1:${PORT}/games/delphi/index.html`);
+  await delphi.waitForFunction(() => window.__arcadeEnv?.frame > 1, null, { timeout: 25000 });
+  const mounted = await delphi.evaluate(() => {
+    const env = window.__arcadeEnv;
+    const marker = env.point('mark-0');
+    env.hide('mark-0');
+    return {
+      assets: env.assets.size,
+      placements: env.scene.inspect().assets.map(asset => asset.node).sort(),
+      marker,
+      markerScale: env.nodes.get('mark-0').scale,
+      scanY: env.point('scan')[1],
+      hasPrototype: env.nodes.has('head'),
+    };
+  });
+  assert.deepEqual(delphiErrors, []);
+  assert.equal(mounted.assets, 3, 'all three markers share one decoded asset');
+  assert.deepEqual(mounted.placements, ['mark-0', 'mark-1', 'mark-2', 'scan', 'studio-art']);
+  assert.deepEqual(mounted.marker, [-0.5, 2.12, 0.58], 'keep the gameplay anchor');
+  assert.deepEqual(mounted.markerScale, [0.0001, 0.0001, 0.0001], 'markers still hide by recipe ID');
+  assert.notEqual(mounted.scanY, 2.5, 'the authored scan still moves');
+  assert.equal(mounted.hasPrototype, false, 'prototype geometry is not rendered under the GLBs');
+  await delphi.close();
+  console.log(`Delphi asset loader: ${delphiAssets ? 'test exports' : 'fixture GLBs'} mount by default; scan moves, markers remain interactive, and a decode failure restores the original scene.`);
 
   // 3. Verify boot() itself on a fixture page: the host game's own game.js is stubbed out and any
   // authored asset placements are stripped from its scene.json, so per-game loaders never affect this check.
