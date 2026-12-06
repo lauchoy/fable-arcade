@@ -296,7 +296,7 @@ try {
     await largeSeed.goto(seedUrl);
     await largeSeed.locator('#loading').waitFor({ state: 'hidden' });
     // Use the real button handler without waiting on pointer dispatch from the software compositor.
-    const frame = await largeSeed.getByRole('button', { name: 'Plant under leaves', exact: true }).evaluate(button => {
+    const pickAtFullResolution = name => largeSeed.getByRole('button', { name, exact: true }).evaluate(button => {
       const { renderer, frame } = window.__arcadeEnv;
       // Undo any slow-frame downscaling before testing the high-resolution swap.
       renderer.pixelRatio = Math.min(window.devicePixelRatio, 1.5);
@@ -304,6 +304,7 @@ try {
       button.click();
       return frame;
     });
+    const frame = await pickAtFullResolution('Plant under leaves');
     await largeSeed.waitForFunction(n => window.__arcadeEnv.error || window.__arcadeEnv.frame > n + 2, frame);
     const { error, mounted } = await largeSeed.evaluate(() => ({
       error: window.__arcadeEnv.error,
@@ -313,6 +314,36 @@ try {
     assert.equal(error, undefined);
     assert(mounted, 'the planting choice renders at 2560×1440');
     console.log('The Seed: Plant under leaves mounts its models and continues rendering at 2560×1440.');
+
+    const restarted = largeSeed.waitForEvent('load');
+    await largeSeed.getByRole('button', { name: 'Start over', exact: true }).evaluate(button => button.click());
+    await restarted;
+    await largeSeed.locator('#loading').waitFor({ state: 'hidden' });
+    await pickAtFullResolution('Plant the seed');
+    await largeSeed.waitForFunction(() => {
+      const { assets } = window.__arcadeEnv;
+      return Object.values(assets.seedPlacements.states['1:-1']).every(({ asset }) => assets.has(`${asset.id}:0`));
+    });
+    const summerFrame = await pickAtFullResolution('Next chapter');
+    await largeSeed.waitForFunction(n => window.__arcadeEnv.error || window.__arcadeEnv.frame > n + 2, summerFrame);
+    const checkSummer = async () => {
+      const summer = await largeSeed.evaluate(() => {
+        const { assets, error, scene, state } = window.__arcadeEnv;
+        const id = assets.seedPlacements.states['1:-1'].grass.asset.id;
+        return {
+          error,
+          bookmark: state.bookmark,
+          turfMounted: scene.inspect().assets.some(({ node, assetId, parts }) => node === 'grass' && assetId === id && parts > 0)
+        };
+      });
+      assert.deepEqual(summer, { error: undefined, bookmark: { chapter: 1, choice: null, cleared: false }, turfMounted: true });
+    };
+    await checkSummer();
+    await largeSeed.reload();
+    await largeSeed.locator('#loading').waitFor({ state: 'hidden' });
+    await largeSeed.waitForFunction(() => window.__arcadeEnv.error || window.__arcadeEnv.frame > 2);
+    await checkSummer();
+    console.log('The Seed: Summer entry and untouched Summer bookmark restore mount their models and render at 2560×1440.');
   } finally {
     await largeSeed.close();
   }

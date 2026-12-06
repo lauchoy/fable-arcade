@@ -152,12 +152,15 @@ function reserveSwapMemory({ renderer, assets }, changes) {
     geometry.positions.byteLength + geometry.normals.byteLength + geometry.indices.byteLength +
     (geometry.uvs?.byteLength ?? 0) + (geometry.lightUvs?.byteLength ?? 0) * 2 +
     (geometry.colors?.byteLength ?? 0) + ((geometry.surfaceMasks ?? geometry.skyVisibility)?.length ?? 0) * 16, 0);
-  const reserve = 2 * geometryBytes + instances * 256 + 2 ** 21;
+  // A model swap allocates its new buffers before releasing the old ones.
+  fitSwapFrame(renderer, 2 * geometryBytes + instances * 256 + 2 ** 21);
+}
+
+function fitSwapFrame(renderer, reserve) {
   const budget = renderer.memoryBudgetMiB;
   const frame = estimateFrameBytes(renderer.canvas.width, renderer.canvas.height, renderer.samples, 2048,
     { hdr: renderer.hdr, depth: renderer.depth, bloom: !renderer.benchmark });
   if (frame + renderer.geometryBytes + renderer.textureBytes + reserve <= budget * 2 ** 20) return;
-  // A model swap allocates its new buffers before releasing the old ones.
   renderer.memoryBudgetMiB = budget - reserve / 2 ** 20;
   try { renderer.resize(); }
   finally { renderer.memoryBudgetMiB = budget; }
@@ -220,6 +223,8 @@ export function stageSeedAssets(e, { chapter, choice }) {
   const page = { chapter, choice };
   const wanted = readyPlacements(e.assets, page);
   swapModels(e, names.map(id => [id, wanted[id] ?? unmounted]));
+  // The queued primitive materials can regroup parts, using the textures just mounted above.
+  fitSwapFrame(e.renderer, e.renderer.geometryBytes);
   const placements = readyPlacements(e.assets, page);
   for (const [id, placement] of Object.entries(placements)) e.set(id, placement);
   return { ...placements, ...stagePrimitives(e, { chapter, choice }, new Set(Object.keys(placements))) };
