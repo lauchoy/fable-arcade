@@ -73,6 +73,7 @@ export function river(e) {
   const tiles = [], steps = [];
   let cursor = INLET, trace;
   let boardSnapshot, boardKey, publishedBoard, canvasBoard = false, frameMargin;
+  let dispatchingBoard = false;
   const boardResize = new ResizeObserver(resizeBoardCanvas);
   window.addEventListener('pagehide', () => boardResize.disconnect(), { once: true });
   for (let y = 0; y < SIZE; y++) {
@@ -181,7 +182,14 @@ export function river(e) {
     if (key === boardKey) return;
     boardKey = key;
     boardSnapshot = Object.freeze(next);
-    window.dispatchEvent(new CustomEvent('tileriver:board', { detail: boardSnapshot }));
+    if (dispatchingBoard) return;
+    dispatchingBoard = true;
+    let dispatched;
+    do {
+      dispatched = boardSnapshot;
+      window.dispatchEvent(new CustomEvent('tileriver:board', { detail: dispatched }));
+    } while (dispatched !== boardSnapshot);
+    dispatchingBoard = false;
   }
   function moveCursor(i) {
     tiles[cursor].tabIndex = -1;

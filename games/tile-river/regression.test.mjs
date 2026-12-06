@@ -194,6 +194,23 @@ test('board hook publishes rendering state and preserves accessible controls ove
   assert.equal(await grid.locator('#stage').isVisible(), true);
 });
 
+test('the board hook delivers a canvas opt-in after the initial SVG event', async t => {
+  const context = await play(t);
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.boardEvents = [];
+    window.addEventListener('tileriver:board', () => window.tileRiver.setCanvasBoard(true), { once: true });
+    window.addEventListener('tileriver:board', ({ detail }) => window.boardEvents.push(detail));
+  });
+  await page.goto(base + '/games/tile-river/index.html?seed=7');
+  await page.locator('#loading').waitFor({ state: 'hidden' });
+  const observed = await page.evaluate(() => ({
+    canvasModes: window.boardEvents.map(event => event.inset !== null),
+    latest: window.boardEvents.at(-1) === window.tileRiver.getBoard(),
+  }));
+  assert.deepEqual(observed, { canvasModes: [false, true], latest: true });
+});
+
 test('the board hook lists wet bridge lanes in channel order', async t => {
   const board = startBoard(1, 7);
   const { tiles } = board;
