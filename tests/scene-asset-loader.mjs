@@ -150,6 +150,10 @@ try {
       markerScale: env.nodes.get('mark-0').scale,
       scanY: env.point('scan')[1],
       hasPrototype: env.nodes.has('head'),
+      studioLighting: env.renderer.activeMap === env.light?.map && {
+        size: [env.light.map.width, env.light.map.height],
+        viewTransform: env.renderer.viewTransform,
+      },
     };
   });
   assert.deepEqual(delphiErrors, []);
@@ -159,6 +163,7 @@ try {
   assert.deepEqual(mounted.markerScale, [0.0001, 0.0001, 0.0001], 'markers still hide by recipe ID');
   assert.notEqual(mounted.scanY, 2.5, 'the authored scan still moves');
   assert.equal(mounted.hasPrototype, false, 'prototype geometry is not rendered under the GLBs');
+  assert.deepEqual(mounted.studioLighting, { size: [256, 128], viewTransform: 'agx' });
   await delphi.close();
   console.log(`Delphi asset loader: ${delphiAssets ? 'test exports' : 'fixture GLBs'} mount by default; scan moves, markers remain interactive, and a decode failure restores the original scene.`);
 

@@ -4,7 +4,10 @@ Pass --final instead of --out-dir only after the kit passes independent review.
 """
 
 import argparse
+import base64
 import json
+import math
+import tempfile
 import struct
 import sys
 from pathlib import Path
@@ -153,6 +156,12 @@ def bake(scene, objects):
                     tree.links.new(color.links[0].from_socket, emission.inputs["Color"])
                 else:
                     emission.inputs["Color"].default_value = color.default_value
+                if mat["Delphi scene material id"] == "marble":
+                    soften = nodes.new("ShaderNodeMixRGB")
+                    soften.inputs[0].default_value = .52
+                    soften.inputs[2].default_value = (.77, .775, .772, 1)
+                    tree.links.new(color.links[0].from_socket, soften.inputs[1])
+                    tree.links.new(soften.outputs["Color"], emission.inputs["Color"])
                 surface = next(node for node in nodes if node.type == "OUTPUT_MATERIAL" and node.is_active_output)
                 tree.links.new(emission.outputs[0], surface.inputs["Surface"])
             targets.append((nodes, nodes.new("ShaderNodeTexImage")))
@@ -183,11 +192,86 @@ def pbr_materials(images):
             value = tex.outputs["Color"]
             if channel == "Normal":
                 normal = tree.nodes.new("ShaderNodeNormalMap")
+                normal.inputs["Strength"].default_value = .50 if metal else .31
                 tree.links.new(value, normal.inputs["Color"])
                 value = normal.outputs["Normal"]
             tree.links.new(value, shader.inputs[channel])
         output[metal] = mat
+    inlay = bpy.data.materials.new("Delphi · polished cream ivory")
+    inlay.use_nodes = True
+    shader = inlay.node_tree.nodes.get("Principled BSDF")
+    shader.inputs["Base Color"].default_value = (.86,.795,.68,1)
+    shader.inputs["Roughness"].default_value = .19
+    output["inlay"] = inlay
     return output
+
+
+def scan_wafer(scene, geometry):
+    corners = [(-1.15,-.75,0), (1.15,-.75,0), (1.15,.75,0), (-1.15,.75,0)]
+    mesh = bpy.data.meshes.new("Scan surface quad")
+    mesh.from_pydata(corners, [], [(0,1,2,3)])
+    uv = mesh.uv_layers.new()
+    uv.uv.foreach_set("vector", (0,0, 1,0, 1,1, 0,1))
+    obj = bpy.data.objects.new("Soft scan wafer", mesh)
+    scene.collection.objects.link(obj)
+    obj.location.z = geometry[0].location.z
+
+    def smooth(lo, hi, value):
+        t = min(1, max(0, (value-lo)/(hi-lo)))
+        return t*t*(3-2*t)
+
+    width, height = 384, 256
+    image = bpy.data.images.new("Scan wafer RGBA", width, height, alpha=True)
+    pixels = []
+    for row in range(height):
+        y = 1.5*((row+.5)/height-.5)
+        phase = (y/.092+.5) % 1-.5
+        raster = 1-smooth(.065,.19,abs(phase))
+        for col in range(width):
+            x = 2.3*((col+.5)/width-.5)
+            px, py = abs(x)-1.04, abs(y)-.64
+            inset = .095-math.hypot(max(px,0),max(py,0))-min(max(px,py),0)
+            cleared = smooth(.60+.12*math.exp(-(y/.38)**2),1.01,abs(x))
+            edge = .21*(1-smooth(.004,.034,abs(inset-.026)))
+            pulse = .76+.16*math.cos(14*x+4*y)+.08*math.sin(29*x)
+            alpha = cleared*smooth(0,.036,inset)*pulse*(.13+.18*raster+edge)
+            pixels.extend((.43,.81,.88,alpha))
+    image.pixels.foreach_set(pixels)
+    image.pack()
+    mat = bpy.data.materials.new("Delphi · translucent scanner")
+    mat.use_nodes = True
+    mat.surface_render_method = "BLENDED"
+    tree = mat.node_tree
+    tree.nodes.remove(tree.nodes.get("Principled BSDF"))
+    transparent = tree.nodes.new("ShaderNodeBsdfTransparent")
+    mix = tree.nodes.new("ShaderNodeMixShader")
+    tex = tree.nodes.new("ShaderNodeTexImage")
+    tex.image = image
+    tex.extension = "EXTEND"
+    tree.links.new(tex.outputs["Alpha"], mix.inputs[0])
+    tree.links.new(transparent.outputs[0], mix.inputs[1])
+    tree.links.new(tex.outputs["Color"], mix.inputs[2])
+    tree.links.new(mix.outputs[0], tree.nodes.get("Material Output").inputs["Surface"])
+    mesh.materials.append(mat)
+    return obj
+
+
+def export_environment(path, scene, world):
+    """Use the kit's CC0 Poly Haven studio_small_09 scan at reflection-map resolution."""
+    env = next(node.image for node in world.node_tree.nodes if node.type == "TEX_ENVIRONMENT").copy()
+    env.scale(256,128)
+    scene.view_settings.view_transform = "Raw"
+    scene.render.image_settings.file_format = "HDR"
+    with tempfile.TemporaryDirectory() as tmp:
+        hdr = Path(tmp) / "studio-small-09.hdr"
+        env.save_render(str(hdr), scene=scene)
+        rgbe = base64.b64encode(hdr.read_bytes()).decode("ascii")
+    path.write_text(json.dumps({
+        "source": "https://polyhaven.com/a/studio_small_09",
+        "license": "CC0-1.0",
+        "rgbe": rgbe,
+    }) + "\n")
+    print(f"{path.name}: {path.stat().st_size:,} bytes", flush=True)
 
 
 def verify_studio(gltf):
@@ -205,8 +289,11 @@ def verify_studio(gltf):
     assert all(image["mimeType"] == "image/webp" for image in gltf["images"])
     for material in gltf["materials"]:
         pbr = material["pbrMetallicRoughness"]
+        if material["name"] == "Delphi · polished cream ivory":
+            assert pbr["roughnessFactor"] < .2 and pbr["baseColorFactor"][0] > pbr["baseColorFactor"][2]
+            continue
         assert pbr.get("baseColorTexture") and pbr.get("metallicRoughnessTexture")
-        assert material.get("normalTexture")
+        assert material["normalTexture"]["scale"] <= .5
 
 
 def main():
@@ -221,6 +308,7 @@ def main():
         parser.error("use --final to export into the game repository")
     recipe = json.loads((GAME / "scene.json").read_text())
     bpy.ops.wm.open_mainfile(filepath=str(args.kit.resolve()))
+    world = bpy.context.scene.world
     parts = {item["part_id"]: item for item in bpy.data.collections if "part_id" in item}
     scene = bpy.data.scenes.new("Delphi export")
     bpy.context.window.scene = scene
@@ -230,7 +318,9 @@ def main():
     materials = pbr_materials(bake(scene, surfaces))
     for obj in surfaces:
         for i, material in enumerate(obj.data.materials):
-            obj.data.materials[i] = materials[material["Delphi scene material id"] == "gold"]
+            key = "inlay" if material.get("Delphi kit variant") == "Polished ivory inlay" else (
+                material["Delphi scene material id"] == "gold")
+            obj.data.materials[i] = materials[key]
         for layer in list(obj.data.uv_layers):
             if layer.name != ATLAS:
                 obj.data.uv_layers.remove(layer)
@@ -249,9 +339,13 @@ def main():
 
     output.mkdir(parents=True, exist_ok=True)
     verify_studio(export_objects(output / "studio.glb", studio, tangents=True, webp=True))
-    scan = export_objects(output / "scan.glb", templates["scan-plane"])
-    assert len(scan["images"]) == 2 and all(m.get("alphaMode") == "BLEND" for m in scan["materials"])
+    scan = export_objects(output / "scan.glb", [scan_wafer(scene, templates["scan-plane"])])
+    material, = scan["materials"]
+    assert len(scan["images"]) == 1 and material.get("alphaMode") == "BLEND" and material["doubleSided"]
+    assert "KHR_materials_unlit" in material["extensions"]
+    assert len(scan["meshes"]) == 1 and scan["accessors"][scan["meshes"][0]["primitives"][0]["indices"]]["count"] == 6
     export_objects(output / "marker.glb", templates["scan-marker"])
+    export_environment(output / "studio-small-09.json", scene, world)
     bpy.data.collections.remove(source)
 
 
