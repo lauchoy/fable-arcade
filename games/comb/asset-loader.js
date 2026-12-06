@@ -24,14 +24,31 @@ function assetId(part) {
   return Array.from(part, letter => letter.charCodeAt(0).toString(16)).join('').padEnd(64, '0');
 }
 
+function alignDipper(model, node) {
+  // The tip was baked at (0.2, 3.66); draw() starts the stream at (0, 3.7).
+  const angle = 2 * Math.atan2(node.rotation[2], node.rotation[3]);
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const x = (-0.2 * cos + 0.04 * sin) / node.scale[0];
+  const y = (0.2 * sin + 0.04 * cos) / node.scale[1];
+  return { ...model, parts: model.parts.map(mesh => {
+    const matrix = mesh.matrix.slice();
+    matrix[12] += x;
+    matrix[13] += y;
+    return { ...mesh, matrix };
+  }) };
+}
+
 export async function loadCombAssets(recipe) {
   const placements = recipe.nodes.map(node => [node, partFor(node)]).filter(([, part]) => part);
   const parts = [...new Set(placements.map(([, part]) => part))];
   const results = await Promise.allSettled(parts.map(async part => {
     const model = await loadGltf(new URL(`./assets/${part}.glb`, import.meta.url), { maxBytes: 1024 * 1024 });
-    const asset = smallParts.has(part)
-      ? { ...model, parts: model.parts.map(mesh => ({ ...mesh, castShadow: false })) }
-      : model;
+    let asset = model;
+    if (part === 'dipper') asset = alignDipper(model, placements.find(([, name]) => name === part)[0]);
+    else if (smallParts.has(part)) {
+      asset = { ...model, parts: model.parts.map(mesh => ({ ...mesh, castShadow: false })) };
+    }
     return [`${assetId(part)}:0`, asset];
   }));
   const assets = new Map(results.filter(result => result.status === 'fulfilled').map(result => result.value));
