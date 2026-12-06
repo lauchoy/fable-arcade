@@ -1,4 +1,5 @@
 import { boot } from '../shared/scene-runtime.js';
+import { loadAssets } from './asset-loader.js';
 import { begin, botCenter, bounds, clamp, enterRoom, eye, MAGAZINE, MAX_STARS, retry, ROOMS, step, view } from './fort-logic.js';
 
 const $ = id => document.getElementById(id);
@@ -338,7 +339,7 @@ function setup(e) {
   if (!e.auto && !e.frozen) ui.deploy.focus({ preventScroll: true });
 }
 
-boot('box-fort', setup).then(() => {
+boot('box-fort', setup, loadAssets).then(() => {
   $('loading').hidden = true;
   if (!document.body.dataset.phase || document.body.dataset.phase === 'ready') $('deploy').focus({ preventScroll: true });
 }).catch(error => {
