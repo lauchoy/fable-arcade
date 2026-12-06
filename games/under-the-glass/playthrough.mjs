@@ -195,13 +195,18 @@ export async function checkPinballVariants(page, url) {
   try {
     await page.waitForFunction(() => {
       const s = window.__game.state;
-      return s.charge > 0 && s.charge < 0.17
-        && document.querySelector('#bumper-state').textContent === 'OPEN · Check aim and power';
+      if (!(s.charge > 0 && s.charge < 0.17
+        && document.querySelector('#bumper-state').textContent === 'OPEN · Check aim and power')) return false;
+      document.activeElement.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true }));
+      return true;
     });
   } finally {
     await page.keyboard.up('Space');
   }
-  await page.waitForFunction(() => !window.__game.state.shot && !window.__game.state.cooldown);
+  await page.waitForFunction(() => {
+    const s = window.__game.state;
+    return s.fired === 1 && s.drains === 1 && !s.shot && !s.cooldown;
+  });
   await page.keyboard.down('Space');
   try {
     await page.waitForFunction(() => document.querySelector('#bumper-state').textContent === 'OPEN · Release now'
