@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { createAgentScene, loadAgentSceneModules } from '../assets/67js/agent-scene.js';
 import { testPinball } from '../games/under-the-glass/range.test.mjs';
 import { WALLS, startBoard, traceRiver, suggest, playMove, readRun } from '../games/tile-river/board.js';
 import { moveCircle, circleBlocked, segmentBox } from '../games/shared/worlds.js';
 import { optics } from '../games/shared/optics.js';
 import tarnScene from '../games/tarn/scene.json' with { type: 'json' };
 import { POSITIONS, TARGETS, holdField, matchField, movePosition, peakScales, readSetup } from '../games/tarn/field.js';
+import { CLOSED_POSE, speakerPoseNodes, stepPose } from '../games/tarn/poses.js';
 import { PARTS, wave } from '../games/tarn/story.js';
 import { ROUNDS, advanceRange, aimFor, createRange, launch, prizeFor, runStats, startRound } from '../games/cork-gallery/range.js';
 import { aimPour, CLEAN_LIMIT, inMouth, landing, newPour, RECIPES, recipeRecord, tickPour } from '../games/comb/pour.js';
@@ -169,6 +171,44 @@ for (const lift of [0, 2]) {
   assert.equal(spikes[scales.indexOf(Math.max(...scales))].id, 'spike-2', 'the tallest peak stays nearest the top-right magnet');
 }
 console.log('Tarn dome clearance passed: all nine magnet cells at maximum strength.');
+await loadAgentSceneModules(tarnScene);
+const speaker = createAgentScene(tarnScene);
+const layers = new Map(speakerPoseNodes(tarnScene.nodes).map(([node, layer]) => [node.id, layer]));
+const speakerNodes = tarnScene.nodes.filter(node => node.geometry && node.id !== 'studio-backdrop');
+const meshes = speaker.inspect({ ids: speakerNodes.map(node => node.id), limit: speakerNodes.length, includeBounds: true }).nodes;
+const floor = meshes.find(mesh => mesh.id === 'floor').bounds.max[1];
+function assertExploded(pose, label) {
+  const intervals = { case: [], coil: [], fluid: [], dome: [] };
+  for (const mesh of meshes) {
+    if (mesh.id === 'floor') continue;
+    const layer = layers.get(mesh.id) ?? layers.get(mesh.parent) ?? 'case';
+    const lift = pose[layer] ?? 0;
+    const min = mesh.bounds.min[1] + lift;
+    // The tallest possible full-strength peak bounds all positions and comparison states.
+    const max = mesh.id.startsWith('spike-') ? min + peakHeight * (0.11 + 100 * 0.018) : mesh.bounds.max[1] + lift;
+    assert(min > floor + 0.01, `${label}: ${mesh.id} clears the floor`);
+    intervals[layer].push([min, max]);
+  }
+  const stack = Object.entries(intervals);
+  for (let i = 1; i < stack.length; i++) {
+    const [below, lower] = stack[i - 1], [above, upper] = stack[i];
+    assert(Math.min(...upper.map(([min]) => min)) > Math.max(...lower.map(([, max]) => max)) + 0.15,
+      `${label}: ${above} clears ${below}`);
+  }
+}
+for (const { pose, title } of PARTS) {
+  assert.equal(stepPose(CLOSED_POSE, pose, 0, false), pose, 'assembly opens directly to a separated pose');
+  assert.equal(stepPose(pose, CLOSED_POSE, 0, false), CLOSED_POSE, 'closing returns directly to assembly');
+  assertExploded(pose, title);
+  for (const { pose: next, title: nextTitle } of PARTS) {
+    let frame = pose;
+    for (let i = 0; i < 30; i++) {
+      frame = stepPose(frame, next, 1 / 60, false);
+      assertExploded(frame, `${title} to ${nextTitle}`);
+    }
+  }
+}
+console.log('Tarn exploded poses passed: floor clearance and separated case, coil, fluid and dome throughout the parts guide.');
 console.log('Tarn logic passed: visible band limits, dual field match, hold reset, direction bounds, settings and signal pairs.');
 
 const [clover, orange, buckwheat] = RECIPES;

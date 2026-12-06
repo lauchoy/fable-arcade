@@ -1,4 +1,5 @@
 import { BAND_RADIUS, FINISHES, HOLD_SECONDS, POSITIONS, TARGETS, holdField, matchField, movePosition, peakScales, readSetup } from './field.js';
+import { CLOSED_POSE, speakerPoseNodes, stepPose } from './poses.js';
 import { PARTS, wave } from './story.js';
 
 const STORAGE_KEY = 'fable-arcade.tarn.setup.v1';
@@ -27,37 +28,31 @@ function speakerScene(e) {
   const spikes = nodes.filter(n => n.id.startsWith('spike-'));
   const dome = e.base.get('dome-glass');
   const profile = e.recipe.geometries.find(g => g.id === spikes[0].geometry).profile;
-  const caseDetails = nodes.filter(n => n.id === 'dial' || n.id.startsWith('vent-'));
+  const moving = speakerPoseNodes(nodes);
   const base = e.recipe.camera;
-  let spread = [0, 0, 0], finish, lastField, lastCaseDrop = 0;
+  let pose = CLOSED_POSE, finish, lastField;
   return ({ strength, position, part, finish: coat }, dt) => {
     if (finish !== coat) {
       finish = coat;
       e.set('body-shell', { material: FINISHES[finish].material });
     }
-    const target = part?.spread || [0, 0, 0];
-    spread = spread.map((v, i) => {
-      const diff = target[i] - v;
-      return reduceMotion.matches || Math.abs(diff) < 0.01 ? target[i] : v + diff * Math.min(1, dt * 9);
-    });
-    const [cover, coil, body] = spread;
-    const field = strength + ':' + position + ':' + cover;
+    const previous = pose;
+    pose = stepPose(pose, part?.pose || CLOSED_POSE, dt, reduceMotion.matches);
+    const lift = pose.dome - pose.fluid;
+    const field = strength + ':' + position + ':' + lift;
     if (field !== lastField) {
       lastField = field;
-      const scales = peakScales(strength, position, spikes, dome, profile, cover);
+      const scales = peakScales(strength, position, spikes, dome, profile, lift);
       spikes.forEach(({ id }, i) => e.set(id, { scale: [1, scales[i], 1] }));
     }
-    e.set('dome', { translation: [0, cover, 0] });
-    e.set('coil', { translation: [0, 0.6 + coil, 0] });
-    const caseDrop = body * 0.38;
-    if (caseDrop !== lastCaseDrop) {
-      lastCaseDrop = caseDrop;
-      e.set('body', { translation: [0, -caseDrop, 0] });
-      for (const { id, translation: [x, y, z] } of caseDetails) {
-        e.set(id, { translation: [x, y - caseDrop, z] });
+    for (const [{ id, translation: [x, y, z] }, layer] of moving) {
+      if (pose[layer] !== previous[layer]) {
+        e.set(id, { translation: [x, y + pose[layer], z] });
       }
     }
-    e.camera = { ...base, target: [0, 0.7 + cover * 0.25, 0] };
+    const fit = Math.max(1, 0.92 * e.h / e.w);
+    const eye = part ? [5.8 * fit, pose.aim + 2.3 * fit, 7.45 * fit] : base.eye;
+    e.camera = { ...base, eye, target: [0, pose.aim, 0] };
   };
 }
 
