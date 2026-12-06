@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { battle } from './battle.js';
 import {
-  HOLD_SECONDS, LOCKER, MAGAZINE, RING_RADIUS, SMOKE_SECONDS, SQUAD_COLUMN_SPACING, SQUAD_HOME, SQUAD_SECONDS,
+  HOLD_SECONDS, LOCKER, MAGAZINE, POINTS, RING_RADIUS, SMOKE_SECONDS, SQUAD_COLUMN_SPACING, SQUAD_HOME, SQUAD_SECONDS,
   VEHICLE, VEHICLE_LENGTH, VEHICLE_WRECK,
   advanceCapture, checkpoint, decodeCheckpoint, flatDistance,
   deploySmoke, enterPoint, namedStart, ringOf, toggleLauncher,
@@ -86,10 +86,14 @@ const noop = () => {};
 const env = {
   assets: new Map(), state: {}, base: new Map(scene.nodes.map(part => [part.id, part])),
   params: new URLSearchParams(), keys: new Set(), frozen: true,
-  canvas: { addEventListener: noop }, set: noop, hide: noop, scale: noop, project: noop,
+  canvas: { addEventListener: noop }, set: noop, hide: noop, scale: noop, project: noop, rotate: noop,
+  pressed: new Set(), pointer: { clicks: [] },
   point: id => node(id).translation,
 };
-const view = { reduced: { matches: true }, clearInputs: noop, controls: noop, draw: noop, paused: () => false };
+const view = {
+  reduced: { matches: true }, clearInputs: noop, controls: noop, draw: noop, paused: () => false,
+  held: () => false, shotPending: () => false, say: noop, tone: noop,
+};
 const originalMatchMedia = globalThis.matchMedia;
 try {
   globalThis.matchMedia = () => ({ matches: false });
@@ -107,5 +111,31 @@ assert.deepEqual([renderEnv.state.equipped, renderEnv.state.tracers, renderEnv.s
 assert.deepEqual(renderEnv.camera.eye, [0, 1.25, 3]);
 assert.equal(typeof renderEnv.set, 'function');
 assert.equal(typeof renderEnv.hide, 'function');
+
+enterPoint(env.state, 2);
+env.frozen = false;
+env.started = true;
+env.state.enemies[4].hp = 0;
+env.state.smoke = SMOKE_SECONDS;
+env.keys.add('KeyS');
+for (let i = 0; i < 3; i++) env.update(0.1);
+env.keys.delete('KeyS');
+env.keys.add('KeyD');
+for (let i = 0; i < 8; i++) env.update(0.1);
+env.keys.delete('KeyD');
+assert.ok(env.state.player[0] > 3, 'the player can strafe behind the wreck');
+env.state.enemies[5].nextFire = 0;
+env.update(0.1);
+assert.equal(env.state.health, 100, 'the wreck blocks the right guard at the yard spawn');
+const behindWreck = env.state.player[2];
+env.keys.add('KeyW');
+for (let i = 0; i < 8; i++) env.update(0.1);
+env.keys.delete('KeyW');
+assert.ok(env.state.player[2] < behindWreck && env.state.player[2] > VEHICLE_WRECK[2] + VEHICLE_LENGTH / 2,
+  'the wreck stops the player from walking through the hull');
+env.state.player = [0, 0, POINTS[2].start];
+env.state.enemies[5].nextFire = 0;
+env.update(0.1);
+assert.equal(env.state.health, 86, 'the same guard can shoot when the wreck is out of the sightline');
 
 console.log('Breakwater logic passed: ring hold, armour and smoke gates, smoke fallback, full-kit retry, versioned checkpoints.');
