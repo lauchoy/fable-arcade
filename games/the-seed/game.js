@@ -1,7 +1,6 @@
 import { boot } from '../shared/scene-runtime.js';
-import { loadSeedAssets, stageSeedAssets } from './asset-loader.js';
+import { loadSeedAssets, seedAssetCount, stageSeedAssets } from './asset-loader.js';
 
-const BOOKMARK_PREFIX = 'fable-arcade.the-seed.bookmark.v1.';
 const CARE_POINTS = 200;
 const chapters = [
   {
@@ -47,25 +46,11 @@ const chapters = [
 const LAST = chapters.length - 1;
 const freshPage = chapter => ({ chapter, choice: null, cleared: false });
 
-function readBookmark(key) {
-  try {
-    const page = JSON.parse(localStorage.getItem(key));
-    if (Number.isInteger(page?.chapter) && chapters[page.chapter]
-      && (page.choice === null || Number.isInteger(page.choice) && chapters[page.chapter].choices[page.choice])
-      && typeof page.cleared === 'boolean'
-      && (!page.cleared || page.chapter === LAST && page.choice !== null)) return page;
-  } catch {}
-  return null;
-}
-
 function theSeed(e) {
   const s = e.state;
   const find = selector => document.querySelector(selector);
-  const playerId = e.auto || e.frozen ? null : Arcade.player().id;
-  const bookmarkKey = playerId === null ? null : BOOKMARK_PREFIX + playerId;
-  const stored = bookmarkKey === null ? null : readBookmark(bookmarkKey);
-  const preview = Math.floor((Number(e.params.get('t')) || 0) / 12);
-  s.bookmark = stored || freshPage(e.frozen ? (preview % chapters.length + chapters.length) % chapters.length : 0);
+  const { start: { playerId, bookmarkKey, stored, page }, prefetch } = e.assets.seedPlacements;
+  s.bookmark = page;
   s.replay = null;
   const savedMarks = s.bookmark.chapter + Number(s.bookmark.choice !== null);
   s.marks = Array.from({ length: savedMarks }, (_, index) => 'season-' + index);
@@ -74,6 +59,9 @@ function theSeed(e) {
   let pickedAt = e.t;
   let nextAuto = 0.7;
   let effects = [];
+  let assetCount = 0;
+  let loadedAssets = e.assets.size;
+  let prefetchStarted = false;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const story = find('#story');
   const ending = find('#end');
@@ -178,19 +166,34 @@ function theSeed(e) {
     note.textContent = s.replay ? 'Replay: ' + season + '. Your bookmark stays in place.'
       : saved ? 'Bookmark saved on this device. No timer.'
       : 'Read at your own pace. No timer.';
+    stagePage(page);
+  }
+
+  function stagePage(page) {
+    assetCount = seedAssetCount(e.assets, page);
     effects = Object.entries(stageSeedAssets(e, page)).filter(([id]) =>
-      id.startsWith('water-') || (page.chapter === 3 && page.choice === null && /^snow-\d+$/.test(id)));
+      id.startsWith('water-') || id.startsWith('primitive-snow-')
+      || (page.chapter === 3 && page.choice === null && /^snow-\d+$/.test(id)));
   }
 
   if (s.bookmark.cleared) e.done = true;
   renderPage();
   e.update = () => {
+    if (prefetch && !prefetchStarted && e.frame > 1) {
+      prefetchStarted = true;
+      void prefetch(() => currentPage().chapter);
+    }
     if (e.pressed.has('Space')) advance();
     if (e.auto && !e.done && e.t >= nextAuto) {
       advance();
       nextAuto = e.t + 0.8;
     }
-    const { chapter, choice } = currentPage();
+    const page = currentPage();
+    const { chapter, choice } = page;
+    if (e.assets.size !== loadedAssets) {
+      loadedAssets = e.assets.size;
+      if (seedAssetCount(e.assets, page) !== assetCount) stagePage(page);
+    }
     e.camera.eye = [5.9, 3.8, 7.7];
     e.camera.target = [0, chapter === 0 ? 0.74 : 1.27, 0];
     e.camera.fov = e.w < 600 ? 50 : 39;

@@ -146,6 +146,70 @@ try {
     await page.close();
   }
 
+  const seedUrl = `http://127.0.0.1:${PORT}/games/the-seed/index.html`;
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'games/the-seed/models/manifest.json'), 'utf8'));
+  for (const problem of ['missing state', 'unknown model', 'missing manifest']) {
+    const page = await browser.newPage();
+    await page.route('**/the-seed/models/manifest.json', route => {
+      if (problem === 'missing manifest') return route.fulfill({ status: 404 });
+      const bad = structuredClone(manifest);
+      if (problem === 'missing state') delete bad.states['3:1'];
+      else bad.states['3:1'].grass.model = 'unknown';
+      return route.fulfill({ json: bad });
+    });
+    await page.goto(seedUrl);
+    await page.waitForFunction(() => window.__arcadeEnv?.frame > 2);
+    await page.getByRole('button', { name: 'Plant under leaves' }).click();
+    await page.getByRole('button', { name: 'Next chapter' }).click();
+    assert(await page.evaluate(() => {
+      const { scene, nodes, state, error } = window.__arcadeEnv;
+      return !error && state.bookmark.chapter === 1 && !scene.inspect().assets
+        && nodes.get('primitive-grass').scale[0] > 1 && nodes.get('primitive-tree').scale[0] > 0.5;
+    }), problem);
+    await page.close();
+  }
+
+  const seed = await browser.newPage({ viewport: { width: 2560, height: 1440 } });
+  const springModels = new Set([-1, 0, 1].flatMap(choice =>
+    Object.values(manifest.states[`0:${choice}`]).map(({ model }) => model)));
+  const missing = manifest.states['0:-1'].gardener.model;
+  const requestedBeforeBoot = new Set();
+  let releaseBackground;
+  const backgroundGate = new Promise(resolve => { releaseBackground = resolve; });
+  await seed.route('**/the-seed/models/*.glb', async route => {
+    const model = new URL(route.request().url()).pathname.split('/').pop().slice(0, -4);
+    if (await seed.locator('#loading').isVisible()) requestedBeforeBoot.add(model);
+    if (model === missing) return route.fulfill({ status: 404 });
+    if (!springModels.has(model)) await backgroundGate;
+    return route.continue();
+  });
+  try {
+    await seed.goto(seedUrl);
+    await seed.locator('#loading').waitFor({ state: 'hidden' });
+    assert.deepEqual(requestedBeforeBoot, springModels);
+    const hasModel = name => seed.evaluate(id => window.__arcadeEnv.scene.inspect().assets
+      .some(asset => asset.node === id && asset.parts > 0), name);
+    assert(!(await hasModel('gardener')) && await hasModel('grass'), 'only the 404 model falls back');
+    assert(await seed.evaluate(() => window.__arcadeEnv.nodes.get('primitive-gardener').scale[0] === 1));
+    await seed.getByRole('button', { name: 'Plant under leaves' }).click();
+    const frame = await seed.evaluate(() => window.__arcadeEnv.frame);
+    await seed.waitForFunction(n => window.__arcadeEnv.frame > n + 2, frame);
+    assert(await hasModel('planting-leaf-00'), 'the planting choice renders at 2560×1440');
+    await seed.getByRole('button', { name: 'Next chapter' }).click();
+    assert(await seed.evaluate(() => window.__arcadeEnv.nodes.get('primitive-tree').scale[0] === 0.52));
+    await seed.getByRole('button', { name: 'Water the tree' }).click();
+    releaseBackground();
+    await seed.waitForFunction(() => window.__arcadeEnv.scene.inspect().assets
+      .some(({ node, parts }) => node === 'tree' && parts > 0));
+    assert.deepEqual(await seed.evaluate(() => window.__arcadeEnv.state.bookmark),
+      { chapter: 1, choice: 0, cleared: false });
+    assert.equal(await seed.evaluate(() => window.__arcadeEnv.error), undefined);
+  } finally {
+    releaseBackground();
+    await seed.close();
+  }
+  console.log('The Seed: 404 and invalid/missing manifests fall back, Spring loads first, and delayed Summer models preserve the chosen state.');
+
   // 3. Verify boot() itself on a fixture page: the host game's own game.js is stubbed out and any
   // authored asset placements are stripped from its scene.json, so per-game loaders never affect this check.
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
