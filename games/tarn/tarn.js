@@ -235,7 +235,7 @@ export function tarn(e) {
   }
   function savePart() {
     setup.part = partIndex;
-    setup.compared = compared;
+    setup.comparedParts = [...comparedParts];
     save();
   }
   function restoreSound() {
@@ -259,7 +259,7 @@ export function tarn(e) {
     revisiting = true;
     value = setup.strength;
     position = setup.position;
-    if (setup.compared && setup.part !== null) comparedParts.add(setup.part);
+    for (const index of setup.comparedParts) comparedParts.add(index);
     showPart(setup.part ?? 0);
   }
   function updateFinish() {

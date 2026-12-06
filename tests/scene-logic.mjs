@@ -148,9 +148,10 @@ assert.equal(holdField(0.4, 0.65, matchField(85, 2, positionTarget)), 1);
 assert.equal(movePosition(0, -1, 0), 0, 'left from a corner does not wrap');
 assert.equal(movePosition(movePosition(4, 0, -1), 1, 0), positionTarget.position);
 assert.deepEqual(readSetup({ finish: 1, position: 8, strength: 54, part: 2, compared: true, sound: true, volume: 0 }, PARTS.length),
-  { finish: 1, position: 8, strength: 54, part: 2, compared: true, sound: true, volume: 0 });
+  { finish: 1, position: 8, strength: 54, part: 2, comparedParts: [2], sound: true, volume: 0 });
 assert.deepEqual(readSetup({ finish: 3, position: 9, strength: '54', part: -1, sound: 'true', volume: -1 }, PARTS.length),
-  { finish: 0, position: 4, strength: 15, part: null, compared: false, sound: false, volume: 55 });
+  { finish: 0, position: 4, strength: 15, part: null, comparedParts: [], sound: false, volume: 55 });
+assert.deepEqual(readSetup({ comparedParts: [0, 1, 1, 2, 3, -1, '0'] }, PARTS.length).comparedParts, [0, 1, 2]);
 for (const part of PARTS) assert.notEqual(wave(part.cycles[0], part.amplitude?.[0]), wave(part.cycles[1], part.amplitude?.[1]));
 const dome = tarnScene.nodes.find(node => node.id === 'dome-glass');
 const profile = tarnScene.geometries.find(geometry => geometry.id === 'spike').profile;

@@ -187,6 +187,12 @@ export async function tarnPlaythrough(browser, base, shots, touch) {
     assert.equal(await page.evaluate(() => Arcade.sound.enabled), false);
     assert.deepEqual(await page.evaluate(() => Arcade.state('tarn').checkpoints), clear.checkpoints);
     await shot('08-revisit');
+    await press('Previous part');
+    assert.equal(await page.locator('#part-title').textContent(), 'Voice coil');
+    assert(await page.locator('#signals').isVisible(), 'reload restores earlier comparisons, not just the last part');
+    await press('Next part');
+    await press('Next part');
+    assert(await page.locator('#signals').isVisible(), 'reload restores comparisons ahead of the last viewed part too');
     await press('Back to recap');
     await press('Play again');
     await page.locator('#loading').waitFor({ state: 'hidden' });

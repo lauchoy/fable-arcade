@@ -61,12 +61,16 @@ export function createPeakField(spikes, dome, profile) {
 
 export function readSetup(value, partCount) {
   const inRange = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
+  const part = inRange(value?.part, 0, partCount - 1) ? value.part : null;
+  const comparedParts = Array.isArray(value?.comparedParts)
+    ? [...new Set(value.comparedParts.filter(index => inRange(index, 0, partCount - 1)))]
+    : value?.compared === true && part !== null ? [part] : [];
   return {
     finish: inRange(value?.finish, 0, FINISHES.length - 1) ? value.finish : 0,
     strength: inRange(value?.strength, 0, 100) ? value.strength : 15,
     position: inRange(value?.position, 0, POSITIONS.length - 1) ? value.position : 4,
-    part: inRange(value?.part, 0, partCount - 1) ? value.part : null,
-    compared: value?.compared === true,
+    part,
+    comparedParts,
     sound: value?.sound === true,
     volume: inRange(value?.volume, 0, 100) ? value.volume : 55,
   };
