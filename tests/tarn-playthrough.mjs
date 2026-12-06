@@ -39,10 +39,21 @@ export async function tarnPlaythrough(browser, base, shots, touch) {
     if (!touch) {
       await page.addInitScript(() => {
         window.tarnOscillators = 0;
+        window.tarnNoteDelays = [];
         const createOscillator = AudioContext.prototype.createOscillator;
+        const start = OscillatorNode.prototype.start;
+        const connect = GainNode.prototype.connect;
         AudioContext.prototype.createOscillator = function () {
           window.tarnOscillators++;
           return createOscillator.call(this);
+        };
+        OscillatorNode.prototype.start = function (when) {
+          window.tarnNoteDelays.push(when - this.context.currentTime);
+          return start.call(this, when);
+        };
+        GainNode.prototype.connect = function (destination, ...args) {
+          if (destination instanceof AudioDestinationNode) window.tarnMasterGain = this.gain;
+          return connect.call(this, destination, ...args);
         };
       });
     }
@@ -171,6 +182,27 @@ export async function tarnPlaythrough(browser, base, shots, touch) {
     } else await volume.press('ArrowRight');
     const savedVolume = await volume.inputValue();
     assert(Number(savedVolume) > 55, 'the volume changes with native input');
+    if (!touch) {
+      const queuedAudio = await page.evaluate(() => {
+        const slider = document.querySelector('#volume');
+        const saved = slider.value;
+        const setVolume = value => {
+          slider.value = value;
+          slider.dispatchEvent(new Event('input'));
+        };
+        window.tarnNoteDelays.length = 0;
+        document.querySelector('#compare').click();
+        const before = window.tarnMasterGain.value;
+        setVolume('0');
+        const after = window.tarnMasterGain.value;
+        setVolume(saved);
+        return { delays: window.tarnNoteDelays, before, after };
+      });
+      assert.equal(queuedAudio.delays.length, 2);
+      assert(queuedAudio.delays[1] > 0.35, 'the second comparison note is already queued');
+      assert(queuedAudio.before > 0);
+      assert.equal(queuedAudio.after, 0, 'zero volume immediately silences already-scheduled notes');
+    }
     await press('Mute sound');
     assert.equal(await page.evaluate(() => Arcade.sound.enabled), false);
     if (touch) await audio.tap();

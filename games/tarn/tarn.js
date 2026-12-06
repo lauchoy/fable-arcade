@@ -98,7 +98,7 @@ export function tarn(e) {
     e.interactionCount++;
   }
   function tone(options) {
-    if (setup.volume > 0) Arcade.sound.tone({ ...options, gain: options.gain * setup.volume / 100 });
+    if (setup.volume > 0) Arcade.sound.tone(options);
   }
   function mark(key, points = 0) {
     if (e.frozen || e.done) return;
@@ -288,8 +288,10 @@ export function tarn(e) {
   };
   updateFinish();
   $('volume').value = setup.volume;
+  Arcade.sound.setVolume(setup.volume / 100);
   $('volume').oninput = event => {
     setup.volume = Number(event.target.value);
+    Arcade.sound.setVolume(setup.volume / 100);
     restoreSound();
     save();
   };
