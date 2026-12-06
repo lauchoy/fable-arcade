@@ -180,7 +180,8 @@ export async function playBoxFort(browser, base, shots) {
       });
       await photograph('09-tower-cleared');
       await moveTo(3.75, -23.3);
-      await moveTo(0, -30.1, { next: true });
+      const [tinX, , tinZ] = await page.evaluate(() => window.__game.point('biscuit-tin'));
+      await moveTo(tinX, tinZ, { next: true });
       await page.getByRole('heading', { name: 'Biscuits secured!' }).waitFor();
       assert.equal((await read()).phase, 'won');
       await photograph('10-victory');
