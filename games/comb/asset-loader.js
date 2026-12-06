@@ -69,8 +69,8 @@ function styleModel(model, part, node, economical) {
       Object.assign(material, { transmission: 1, thickness: 0.01, roughness: 0.05, ior: 1.5 });
     } else if (part === 'fill') {
       Object.assign(material, {
-        transmission: 0, alphaMode: 'opaque', roughness: 0.19,
-        clearcoat: 0.55, clearcoatRoughness: 0.11,
+        transmission: 0, alphaMode: 'opaque', roughness: 0.05,
+        clearcoat: 0.55, clearcoatRoughness: 0.05,
       });
     }
     if (part === 'rim') Object.assign(material, { metallic: 1, roughness: 0.15 });
