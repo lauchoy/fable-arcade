@@ -79,3 +79,64 @@ test('Comb stays playable when one GLB is missing and another fails to mount', a
     await browser.close();
   }
 });
+
+test('Comb keeps its polished scene and frame loop when a downgrade fails', async () => {
+  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+    const base = process.env.COMB_TEST_URL || 'http://127.0.0.1:8080';
+    await page.goto(new URL('/games/comb/index.html?t=0', base).href);
+    const wait = { timeout: 30000, polling: 150 };
+    await page.waitForFunction(() => window.__game?.frame > 0 && window.__game.assets.size === 12, null, wait);
+    const rollback = await page.evaluate(async () => {
+      const { economizeCombScene } = await import('/games/comb/asset-loader.js');
+      const { assets, renderer, scene } = window.__game;
+      const recipe = scene.exportRecipe();
+      const priorAssets = new Map(assets);
+      const ratio = renderer.pixelRatio;
+      const size = [renderer.canvas.width, renderer.canvas.height];
+      const { context } = renderer;
+      const replaceParts = renderer.replaceParts;
+      renderer.replaceParts = function (...args) {
+        renderer.replaceParts = replaceParts;
+        const getError = context.getError;
+        context.getError = () => context.INVALID_OPERATION;
+        try {
+          return replaceParts.apply(this, args);
+        } finally {
+          context.getError = getError;
+        }
+      };
+      let failure;
+      try {
+        await economizeCombScene(window.__game);
+      } catch (error) {
+        failure = error.message;
+      } finally {
+        renderer.replaceParts = replaceParts;
+      }
+      const restoredRecipe = scene.exportRecipe();
+      return {
+        failure,
+        restored: JSON.stringify(recipe) === JSON.stringify(restoredRecipe)
+          && [...priorAssets].every(([id, asset]) => assets.get(id) === asset)
+          && renderer.pixelRatio === ratio && renderer.canvas.width === size[0] && renderer.canvas.height === size[1],
+        registered: scene.parts.every(part => renderer.partLocations.has(part)),
+        frame: window.__game.frame,
+      };
+    });
+    const revision = await page.evaluate(() => {
+      const game = window.__game;
+      game.set('scene-player', { translation: [0, 0, 5] });
+      return game.scene.revision;
+    });
+    await page.waitForFunction(({ frame, revision }) => window.__game.error
+      || (window.__game.frame > frame + 2 && window.__game.scene.revision > revision), { frame: rollback.frame, revision }, wait);
+    assert.equal(await page.evaluate(() => window.__game.error), undefined);
+    assert.match(rollback.failure, /^WebGL replacement allocation failed/);
+    assert.equal(rollback.restored, true);
+    assert.equal(rollback.registered, true);
+  } finally {
+    await browser.close();
+  }
+});

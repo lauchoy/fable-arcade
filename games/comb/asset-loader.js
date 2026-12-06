@@ -99,24 +99,46 @@ export async function economizeCombScene(env) {
     { type: 'set-environment', environment: { areaLights: [] } },
     { type: 'set-effects', effects: economicalEffects },
   ];
-  const styled = new Set();
+  const originalAssets = new Map();
+  const economicalAssets = new Map();
   const procedural = [];
   for (const node of recipe.nodes) {
     const part = partFor(node);
     const key = part && assetId(part) + ':0';
-    if (env.assets.has(key) && !styled.has(key)) {
-      env.assets.set(key, economizeModel(env.assets.get(key), part));
-      styled.add(key);
+    if (env.assets.has(key) && !originalAssets.has(key)) {
+      const asset = env.assets.get(key);
+      originalAssets.set(key, asset);
+      economicalAssets.set(key, economizeModel(asset, part));
     }
     if (node.geometry) {
       ops.push({ type: 'set-node', id: node.id, castShadow: false });
       procedural.push(env.nodes.get(node.id));
     }
   }
-  env.scene.apply(ops, { expectedRevision: env.scene.revision });
-  env.renderer.pixelRatio = Math.min(env.renderer.pixelRatio, 0.5);
-  env.renderer.resize();
-  env.renderer.replaceParts(env.scene.parts);
+  const { scene, renderer } = env;
+  const revision = scene.revision;
+  const checkpoint = scene.checkpoint();
+  const ratio = renderer.pixelRatio;
+  try {
+    for (const [key, asset] of economicalAssets) env.assets.set(key, asset);
+    scene.apply(ops, { expectedRevision: revision });
+    renderer.pixelRatio = Math.min(ratio, 0.5);
+    renderer.resize();
+    renderer.replaceParts(scene.parts);
+  } catch (error) {
+    for (const [key, asset] of originalAssets) env.assets.set(key, asset);
+    if (scene.revision !== revision) {
+      scene.restore(checkpoint, { expectedRevision: scene.revision });
+      if (scene.parts.some(part => !renderer.partLocations.has(part))) renderer.replaceParts(scene.parts);
+    }
+    if (renderer.pixelRatio !== ratio) {
+      renderer.pixelRatio = ratio;
+      renderer.resize();
+    }
+    throw error;
+  } finally {
+    scene.releaseCheckpoint(checkpoint);
+  }
   for (const node of procedural) node.castShadow = false;
 }
 

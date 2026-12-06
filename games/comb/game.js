@@ -22,10 +22,13 @@ boot('comb', env => {
         sampleStart = now;
         frames = 0;
       } else if (++frames >= 3 && now - sampleStart >= 1000) {
-        economical = frames * 1000 / (now - sampleStart) < 30;
+        if (frames * 1000 / (now - sampleStart) < 30) {
+          env.update = update;
+          economizeCombScene(env).then(() => { economical = true; })
+            .catch(error => console.warn('Comb: could not lower rendering quality.', error));
+        }
         sampleStart = now;
         frames = 0;
-        if (economical) economizeCombScene(env).catch(error => console.warn('Comb: could not lower rendering quality.', error));
       }
     }
     if (economical) env.update = update;
