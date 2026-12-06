@@ -17,6 +17,7 @@ const glassParts = new Set(['jar', 'bead']);
 const economicalGlass = { transmission: 0, alphaMode: 'blend', opacity: 0.12, roughness: 0.08 };
 const economicalEffects = { ambientOcclusion: 0, bloom: { strength: 0 } };
 const causticName = 'Jar caustic';
+const contactName = 'Jar contact shadow';
 const opaqueHoney = { transmission: 0, alphaMode: 'opaque', opacity: 1, roughness: 0.05, clearcoat: 0.55, clearcoatRoughness: 0.05 };
 
 export function useEconomicalCombRendering() {
@@ -76,43 +77,60 @@ function honeyGradient(geometry) {
   return { ...geometry, colors };
 }
 
-function jarCaustic() {
+function trayDecal(name, matrix, alphaMode, opacity, stops) {
   const image = document.createElement('canvas');
   image.width = image.height = 64;
   const ctx = image.getContext('2d');
-  const glow = ctx.createRadialGradient(32, 32, 0, 32, 32, 31);
-  glow.addColorStop(0, 'rgba(255, 176, 65, 0.16)');
-  glow.addColorStop(0.43, 'rgba(255, 193, 89, 0.34)');
-  glow.addColorStop(0.64, 'rgba(255, 207, 114, 0.57)');
-  glow.addColorStop(0.8, 'rgba(255, 163, 57, 0.16)');
-  glow.addColorStop(1, 'rgba(255, 163, 57, 0)');
-  ctx.fillStyle = glow;
+  const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 31);
+  for (const [radius, color] of stops) gradient.addColorStop(radius, color);
+  ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, 64, 64);
   return {
-    name: causticName, castShadow: false,
+    name, castShadow: false,
     geometry: {
       positions: new Float32Array([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1]),
       normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
       uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
       indices: new Uint32Array([0, 2, 1, 0, 3, 2]),
     },
-    // The receiver is the top of the cork, just above the bench surface.
-    matrix: new Float32Array([0.27, 0, -0.23, 0, 0, 1, 0, 0, 0.065, 0, 0.16, 0, 0.24, 0.02, -0.16, 1]),
+    matrix: new Float32Array(matrix),
     material: {
-      name: causticName, tag: 'unlit', color: [1, 1, 1], metallic: 0, roughness: 1,
-      alphaMode: 'add', opacity: 0.64,
+      name, tag: 'unlit', color: [1, 1, 1], metallic: 0, roughness: 1, alphaMode, opacity,
       map: { image, colorSpace: 'srgb', wrapS: 33071, wrapT: 33071, minFilter: 9987, magFilter: 9729 },
     },
   };
+}
+
+function trayLighting() {
+  return [
+    trayDecal(causticName, [0.36, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.42, 0, 0.13, 0.025, -0.21, 1], 'add', 0.30, [
+      [0, 'rgba(255, 220, 145, 0.42)'], [0.38, 'rgba(255, 220, 145, 0.33)'],
+      [0.72, 'rgba(255, 220, 145, 0.12)'], [1, 'rgba(255, 220, 145, 0)'],
+    ]),
+    trayDecal(contactName, [0.43, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.58, 0, 0, 0.018, 0, 1], 'blend', 0.36, [
+      [0, 'rgba(63, 42, 23, 0.76)'], [0.48, 'rgba(63, 42, 23, 0.66)'],
+      [0.75, 'rgba(63, 42, 23, 0.28)'], [1, 'rgba(63, 42, 23, 0)'],
+    ]),
+  ];
+}
+
+function glassBase(geometry) {
+  const colors = new Float32Array(geometry.positions.length);
+  for (let i = 0; i < colors.length; i += 3) {
+    const base = Math.max(0, 1 - geometry.positions[i + 1] / 0.2);
+    colors.set([1 - 0.50 * base, 1 - 0.40 * base, 1 - 0.30 * base], i);
+  }
+  return { ...geometry, colors };
 }
 
 function styleModel(model, part, node, economical) {
   const aligned = part === 'dipper' ? alignDipper(model, node) : model;
   const asset = { ...aligned, parts: aligned.parts.map(mesh => {
     const material = { ...mesh.material };
-    if (part === 'jar') {
-      Object.assign(material, { transmission: 0, alphaMode: 'blend', opacity: 0.14, doubleSided: false,
-        roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05 });
+    if (part === 'jar' && !economical) {
+      Object.assign(material, { color: [0.82, 0.85, 0.83], transmission: 0, alphaMode: 'blend',
+        opacity: 0.21, doubleSided: false, roughness: 0.075, clearcoat: 1, clearcoatRoughness: 0.05,
+        specular: 1.35, sheenColor: [0.60, 0.61, 0.58], sheenRoughness: 0.34 });
     } else if (part === 'bead') {
       Object.assign(material, { transmission: 1, thickness: 0.01, roughness: 0.05, ior: 1.5 });
     } else if (part === 'fill') {
@@ -121,19 +139,26 @@ function styleModel(model, part, node, economical) {
         emissiveColor: [0.15, 0.028, 0.001], emission: 0.22,
       });
     }
-    if (part === 'rim') Object.assign(material, { metallic: 1, roughness: 0.15 });
-    const castShadow = !smallParts.has(part) && !['jar', 'rim', 'fill'].includes(part) && mesh.castShadow;
-    const geometry = part === 'fill' && !economical ? honeyGradient(mesh.geometry) : mesh.geometry;
+    if (part === 'rim') Object.assign(material, { color: [0.74, 0.76, 0.73], metallic: 0.35,
+      roughness: 0.21, alphaMode: 'blend', opacity: 0.48 });
+    if (part === 'floor' || part === 'backdrop') Object.assign(material, {
+      emissiveColor: [1, 0.77, 0.55], emission: part === 'backdrop' ? 0.14 : 0.09,
+    });
+    const castShadow = part === 'dipper' || (!smallParts.has(part) && !['jar', 'rim', 'fill'].includes(part) && mesh.castShadow);
+    let { geometry } = mesh;
+    if (part === 'jar' && !economical) geometry = glassBase(geometry);
+    if (part === 'fill' && !economical) geometry = honeyGradient(geometry);
     return { ...mesh, geometry, material, castShadow };
   }) };
-  if (part === 'tray' && !economical) asset.parts.push(jarCaustic());
+  if (part === 'tray' && !economical) asset.parts.push(...trayLighting());
   return economical ? economizeModel(asset, part) : asset;
 }
 
 function economizeModel(asset, part) {
-  return { ...asset, parts: asset.parts.filter(mesh => mesh.name !== causticName).map(mesh => {
+  return { ...asset, parts: (part === 'tray' ? asset.parts.slice(0, 1) : asset.parts).map(mesh => {
     const material = { ...mesh.material, transmission: 0 };
     if (glassParts.has(part)) Object.assign(material, economicalGlass);
+    if (part === 'jar') Object.assign(material, { clearcoat: 0, sheenColor: [0, 0, 0], specular: 1 });
     if (part === 'fill') Object.assign(material, opaqueHoney, {
       color: [0.88, 0.47, 0.065], emission: 0,
     });

@@ -94,6 +94,8 @@ test('Comb keeps its polished scene and frame loop when a downgrade fails', asyn
       const recipe = scene.exportRecipe();
       const honey = scene.parts.find(part => part.name === 'fill/0');
       const caustic = scene.parts.find(part => part.name === 'lid/1');
+      const contact = scene.parts.find(part => part.name === 'lid/2');
+      const glass = scene.parts.find(part => part.name === 'vessel/0');
       const priorAssets = new Map(assets);
       const ratio = renderer.pixelRatio;
       const size = [renderer.canvas.width, renderer.canvas.height];
@@ -123,6 +125,8 @@ test('Comb keeps its polished scene and frame loop when a downgrade fails', asyn
         honeyBlend: honey?.material.alphaMode,
         honeyGradient: Boolean(honey?.geometry.colors),
         causticBlend: caustic?.material.alphaMode,
+        contactBlend: contact?.material.alphaMode,
+        glassSheen: glass?.material.sheenColor?.some(channel => channel > 0),
         restored: JSON.stringify(recipe) === JSON.stringify(restoredRecipe)
           && [...priorAssets].every(([id, asset]) => assets.get(id) === asset)
           && renderer.pixelRatio === ratio && renderer.canvas.width === size[0] && renderer.canvas.height === size[1],
@@ -142,6 +146,8 @@ test('Comb keeps its polished scene and frame loop when a downgrade fails', asyn
     assert.equal(rollback.honeyBlend, 'blend');
     assert.equal(rollback.honeyGradient, true);
     assert.equal(rollback.causticBlend, 'add');
+    assert.equal(rollback.contactBlend, 'blend');
+    assert.equal(rollback.glassSheen, true);
     assert.equal(rollback.restored, true);
     assert.equal(rollback.registered, true);
     const economical = await page.evaluate(async () => {
@@ -151,9 +157,10 @@ test('Comb keeps its polished scene and frame loop when a downgrade fails', asyn
       return {
         honeyBlend: parts.find(part => part.name === 'fill/0').material.alphaMode,
         caustic: parts.some(part => part.name === 'lid/1'),
+        contact: parts.some(part => part.name === 'lid/2'),
       };
     });
-    assert.deepEqual(economical, { honeyBlend: 'opaque', caustic: false });
+    assert.deepEqual(economical, { honeyBlend: 'opaque', caustic: false, contact: false });
   } finally {
     await browser.close();
   }
