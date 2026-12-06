@@ -1,6 +1,6 @@
 import { boot } from '../shared/scene-runtime.js';
+import { loadSeedAssets, seedAssetCount, stageSeedAssets } from './asset-loader.js';
 
-const BOOKMARK_PREFIX = 'fable-arcade.the-seed.bookmark.v1.';
 const CARE_POINTS = 200;
 const chapters = [
   {
@@ -46,71 +46,11 @@ const chapters = [
 const LAST = chapters.length - 1;
 const freshPage = chapter => ({ chapter, choice: null, cleared: false });
 
-function readBookmark(key) {
-  try {
-    const page = JSON.parse(localStorage.getItem(key));
-    if (Number.isInteger(page?.chapter) && chapters[page.chapter]
-      && (page.choice === null || Number.isInteger(page.choice) && chapters[page.chapter].choices[page.choice])
-      && typeof page.cleared === 'boolean'
-      && (!page.cleared || page.chapter === LAST && page.choice !== null)) return page;
-  } catch {}
-  return null;
-}
-
-function stageStory(e, page) {
-  const { chapter, choice } = page;
-  const tended = choice !== null;
-  const size = [tended ? 0.27 : 0.12, 0.52, 0.71, 0.89, 1][chapter];
-  const base = e.base.get('tree').translation;
-  const winter = chapter === 3;
-  const replanted = chapter === LAST && choice === 1;
-  e.scale('tree', chapter === 0 && !tended ? 0.0001 : size);
-  e.set('grass', { material: winter ? 'cream' : chapter === 1 && !tended ? 'gold' : 'green' });
-  e.set('gardener', { translation: tended ? [-0.55, 0, 0.75] : [-1.5, 0, 0.5] });
-  e.hide('can', chapter !== 1);
-  e.set('can', { translation: tended && choice === 0 ? [0, 0.43, 0.75] : [-1.15, 0.3, 0.75] });
-  e.rotate('can', [0, 0, 1], tended && choice === 0 ? -0.95 : 0);
-  if (chapter === LAST && !replanted || chapter === 0 && !tended) {
-    e.scale('seed', 1.8);
-    e.set('seed', { translation: chapter === LAST && tended && choice === 0 ? [-0.18, 0.72, 1.02] : [-0.7, 0.16, 0.9] });
-  } else e.hide('seed');
-  for (let i = 0; i < 9; i++) {
-    const leaf = 'leaf-' + i;
-    const [x, y, z] = e.base.get(leaf).translation;
-    const droop = (chapter === 1 || winter) && !tended;
-    e.set(leaf, {
-      material: winter ? tended ? 'soil' : 'cream' : chapter === 2 ? 'gold' : 'leaves',
-      translation: [x, y - (droop ? 0.42 : 0), z],
-    });
-    e.scale(leaf, winter ? tended ? [0.62, 0.14, 0.46] : 0.66 : droop ? 0.74 : 1);
-  }
-  for (let i = 0; i < 20; i++) {
-    const id = 'snow-' + i;
-    const a = i * 2.4;
-    if (replanted) {
-      e.set(id, { material: 'leaves', translation: [-0.7 + (i - 1) * 0.09, i === 1 ? 0.28 : 0.2, 0.9] });
-      e.scale(id, i < 3 ? [2.5, 3.1, 1.8] : 0.0001);
-    } else if (winter || chapter === 2 || tended && (chapter === 0 && choice === 1 || chapter === 1)) {
-      const settled = winter && tended || chapter === 2 || chapter === 0;
-      const radius = chapter === 2 ? tended ? 0.75 : 1.65 : chapter === 0 ? 0.38 : 0.9;
-      const center = winter ? choice === 0 ? 0.1 : 1.65 : chapter === 1 && choice === 0 ? 0.35 : base[0];
-      e.set(id, {
-        material: winter ? 'cream' : chapter === 1 ? 'blue' : chapter === 2 && tended && choice === 1 ? 'leaves' : 'gold',
-        translation: [center + Math.cos(a) * radius, 0.12, Math.sin(a) * radius + 0.3],
-      });
-      e.scale(id, settled ? [5, winter ? 2.8 : 1, 3.4] : 2);
-    } else e.hide(id);
-  }
-}
-
 function theSeed(e) {
   const s = e.state;
   const find = selector => document.querySelector(selector);
-  const playerId = e.auto || e.frozen ? null : Arcade.player().id;
-  const bookmarkKey = playerId === null ? null : BOOKMARK_PREFIX + playerId;
-  const stored = bookmarkKey === null ? null : readBookmark(bookmarkKey);
-  const preview = Math.floor((Number(e.params.get('t')) || 0) / 12);
-  s.bookmark = stored || freshPage(e.frozen ? (preview % chapters.length + chapters.length) % chapters.length : 0);
+  const { start: { playerId, bookmarkKey, stored, page }, prefetch } = e.assets.seedPlacements;
+  s.bookmark = page;
   s.replay = null;
   const savedMarks = s.bookmark.chapter + Number(s.bookmark.choice !== null);
   s.marks = Array.from({ length: savedMarks }, (_, index) => 'season-' + index);
@@ -118,6 +58,10 @@ function theSeed(e) {
   let saved = !!stored;
   let pickedAt = e.t;
   let nextAuto = 0.7;
+  let effects = [];
+  let assetCount = 0;
+  let loadedAssets = e.assets.size;
+  let prefetchStarted = false;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const story = find('#story');
   const ending = find('#end');
@@ -222,40 +166,56 @@ function theSeed(e) {
     note.textContent = s.replay ? 'Replay: ' + season + '. Your bookmark stays in place.'
       : saved ? 'Bookmark saved on this device. No timer.'
       : 'Read at your own pace. No timer.';
-    stageStory(e, page);
+    stagePage(page);
+  }
+
+  function stagePage(page) {
+    effects = Object.entries(stageSeedAssets(e, page)).filter(([id]) =>
+      id.startsWith('water-') || id.startsWith('primitive-snow-')
+      || (page.chapter === 3 && page.choice === null && /^snow-\d+$/.test(id)));
+    assetCount = seedAssetCount(e.assets, page);
   }
 
   if (s.bookmark.cleared) e.done = true;
   renderPage();
   e.update = () => {
+    if (prefetch && !prefetchStarted && e.frame > 1) {
+      prefetchStarted = true;
+      void prefetch(() => currentPage().chapter);
+    }
     if (e.pressed.has('Space')) advance();
     if (e.auto && !e.done && e.t >= nextAuto) {
       advance();
       nextAuto = e.t + 0.8;
     }
-    const { chapter, choice } = currentPage();
+    const page = currentPage();
+    const { chapter, choice } = page;
+    if (e.assets.size !== loadedAssets) {
+      loadedAssets = e.assets.size;
+      if (seedAssetCount(e.assets, page) !== assetCount) stagePage(page);
+    }
     e.camera.eye = [5.9, 3.8, 7.7];
     e.camera.target = [0, chapter === 0 ? 0.74 : 1.27, 0];
     e.camera.fov = e.w < 600 ? 50 : 39;
     if (reducedMotion.matches) return;
     if (chapter === 3 && choice === null) {
-      for (let i = 0; i < 20; i++) {
-        e.set('snow-' + i, { translation: [Math.sin(i * 6) * 3, 4 - ((e.t * 0.4 + i * 0.23) % 4), Math.cos(i * 2) * 2.3] });
-      }
+      effects.forEach(([id, { translation: [x, y, z] }], i) => {
+        e.set(id, { translation: [x + 0.14 * Math.sin(e.t + i), 0.13 + ((y + 4 - (e.t * 0.4 % 4)) % 4), z] });
+      });
     } else if (chapter === 1 && choice !== null) {
       const age = e.t - pickedAt;
-      for (let i = 0; i < 20; i++) {
+      effects.forEach(([id, { translation: [x, , z] }], i) => {
         if (age < 2) {
           const phase = (age * 2 + i * 0.09) % 1;
-          const x = choice === 0 ? phase * 0.65 : 0.65 + Math.sin(i * 6);
-          e.set('snow-' + i, { translation: [x, choice === 0 ? 0.15 + Math.sin(phase * Math.PI) * 0.65 : 2 * (1 - phase), 0.5 + Math.cos(i * 2) * 0.35] });
-        } else e.hide('snow-' + i);
-      }
+          const height = choice === 0 ? 0.26 + Math.sin(phase * Math.PI) * 0.44 : 0.24 + 2 * (1 - phase);
+          e.set(id, { translation: [choice === 0 ? 0.30 + phase * 0.52 : x, height, z] });
+        } else e.hide(id);
+      });
     }
   };
 }
 
-boot('the-seed', theSeed).then(() => {
+boot('the-seed', theSeed, loadSeedAssets).then(() => {
   document.querySelector('#loading').hidden = true;
 }).catch(error => {
   console.error(error);
