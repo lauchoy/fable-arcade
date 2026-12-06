@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 
 const base = process.env.DELPHI_TEST_URL || 'http://localhost:8080';
 
-test('Delphi keeps the procedural scan when scan.glb returns 404', async t => {
+async function assertProceduralScan(t, scanResponse) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
@@ -12,15 +12,20 @@ test('Delphi keeps the procedural scan when scan.glb returns 404', async t => {
   const scanUrl = new URL('/games/delphi/assets/scan.glb', base).href;
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
-    if (message.type() === 'error' && message.location().url !== scanUrl) errors.push(message.text());
+    if (message.type() === 'error' && !(scanResponse.status === 404 && message.location().url === scanUrl)) {
+      errors.push(message.text());
+    }
   });
-  await page.route(scanUrl, route => route.fulfill({ status: 404, body: 'Not found' }));
+  await page.route(scanUrl, route => route.fulfill(scanResponse));
 
-  const [missing] = await Promise.all([
+  const [response, fallback] = await Promise.all([
     page.waitForResponse(scanUrl),
+    page.waitForEvent('console', message =>
+      message.type() === 'warning' && message.text().startsWith('Delphi scan model unavailable')),
     page.goto(new URL('/games/delphi/index.html', base).href),
   ]);
-  assert.equal(missing.status(), 404);
+  assert.equal(response.status(), scanResponse.status);
+  if (scanResponse.status === 200) assert.match(fallback.text(), /Invalid GLB version or declared length/);
 
   const mountedAt = await page.waitForFunction(() => {
     const env = window.__arcadeEnv;
@@ -44,6 +49,14 @@ test('Delphi keeps the procedural scan when scan.glb returns 404', async t => {
     runtimeError: null,
   });
   assert.deepEqual(errors, []);
+}
+
+test('Delphi keeps the procedural scan when scan.glb returns 404', async t => {
+  await assertProceduralScan(t, { status: 404, body: 'Not found' });
+});
+
+test('Delphi keeps the procedural scan when scan.glb cannot be decoded', async t => {
+  await assertProceduralScan(t, { status: 200, contentType: 'model/gltf-binary', body: Buffer.from('glTF') });
 });
 
 test('Delphi keeps rendering when the studio exceeds the GPU budget', async t => {
