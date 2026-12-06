@@ -236,13 +236,13 @@
     glow: glow, spark: spark, letterbox: letterbox, copyText: copyText, offscreen: offscreen };
 
   /* ---------------- WebAudio, silent until the player enables it ---------- */
-  var audio = { ctx: null, master: null, enabled: false };
+  var audio = { ctx: null, master: null, enabled: false, level: 1 };
   function ensureAudio() {
     if (audio.ctx) return audio.ctx;
     var AC = root.AudioContext || root.webkitAudioContext;
     if (!AC) return null;
     audio.ctx = new AC();
-    audio.master = audio.ctx.createGain(); audio.master.gain.value = 0.5; audio.master.connect(audio.ctx.destination);
+    audio.master = audio.ctx.createGain(); audio.master.gain.value = 0.5 * audio.level; audio.master.connect(audio.ctx.destination);
     return audio.ctx;
   }
   function tone(o) {
@@ -275,6 +275,10 @@
   }
   API.sound = {
     get enabled() { return audio.enabled; },
+    setVolume: function (level) {
+      audio.level = clamp(level, 0, 1);
+      if (audio.master) audio.master.gain.value = 0.5 * audio.level;
+    },
     enable: function () {
       var ac = ensureAudio(); if (!ac) return false;
       if (ac.state === 'suspended') ac.resume();
