@@ -1,4 +1,6 @@
 import { loadGltf } from '../../assets/67js/gltf.js';
+import { loadAgentSceneModules } from '../../assets/67js/agent-scene.js';
+import '../../assets/67js/replace-textured-parts.js';
 
 // Quarter turns about Z that point a GLB's +Y axis (the kit's optical / face axis) along -X or +X.
 const FACE_FRONT = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
@@ -20,8 +22,9 @@ const BRASS_RINGS = new Set([0, 4, 8]);
 const GRIP_COVERED_RINGS = new Set([5, 6, 7]);
 const GRIP_CENTER = 0.12;
 
-// All 12 models are decoded in parallel with per-model procedural fallback and mounted
-// by shared games/shared/scene-runtime.js boot() -> createAgentScene().
+// All 12 kit models; streamFastLensAssets() decodes and mounts each one independently in the
+// background so play starts immediately without waiting on downloads, and any decode or mount
+// error rolls that model back to its procedural shape while keeping the frame loop alive.
 const MODEL_KEYS = [
   'barrel_ring_aluminum',
   'barrel_ring_brass',
@@ -42,6 +45,10 @@ const half = (bounds, axis) => (bounds.max[axis] - bounds.min[axis]) / 2;
 function place(node, model, fields = {}) {
   delete node.geometry;
   delete node.material;
+  delete node.castShadow;
+  delete node.receiveShadow;
+  delete node.holdout;
+  delete node.shadowCatcher;
   node.asset = { id: model.id };
   Object.assign(node, fields);
 }
@@ -99,100 +106,219 @@ function applyStudioLighting(recipe) {
   }
 }
 
-async function decodeModels(base, models, keys, assets) {
-  const loaded = new Set();
-  await Promise.all(keys.map(async key => {
-    const model = models?.[key];
-    if (!model?.file || !model?.id) return;
-    try {
-      const gltf = await loadGltf(new URL(model.file, base).href);
-      assets.set(model.id + ':0', gltf);
-      loaded.add(key);
-    } catch (err) {
-      console.warn(`fast-lens: falling back to procedural geometry for ${key}:`, err);
-    }
-  }));
-  return loaded;
-}
-
-function swapNodeFields(node, models, loaded) {
+function swapNodeFields(node, models, key) {
   const { id } = node;
-  if (id === 'floor' && loaded.has('optical_bench_floor')) {
+  if (key === 'optical_bench_floor' && id === 'floor') {
     return { model: models.optical_bench_floor, fields: { translation: [0, -0.004, 0], rotation: IDENTITY, scale: [1.9, 1, 1.5] } };
   }
-  if (id === 'studio-backdrop' && loaded.has('studio_backdrop')) {
+  if (key === 'studio_backdrop' && id === 'studio-backdrop') {
     return { model: models.studio_backdrop, fields: { translation: [0, -0.012, -12.5], rotation: IDENTITY, scale: [3.6, 2.2, 1.5] } };
   }
-  if (id === 'lens-name' && loaded.has('lens_nameplate')) {
+  if (key === 'lens_nameplate' && id === 'lens-name') {
     return { model: models.lens_nameplate, fields: { translation: [0, 0, 1.55], rotation: IDENTITY, scale: [1, 1, 1] } };
   }
   if (id.startsWith('barrel-ring-')) {
-    const isBrass = BRASS_RINGS.has(Number(id.slice(12)));
-    const key = isBrass ? 'barrel_ring_brass' : 'barrel_ring_aluminum';
-    if (loaded.has(key)) return { model: models[key], fields: { rotation: IDENTITY, scale: [1, isBrass ? 1.22 : 1.045, 1] } };
+    const idx = Number(id.slice(12));
+    const isBrass = BRASS_RINGS.has(idx);
+    const wanted = isBrass ? 'barrel_ring_brass' : 'barrel_ring_aluminum';
+    if (key === wanted) return { model: models[key], fields: { rotation: IDENTITY, scale: [1, isBrass ? 1.22 : 1.045, 1] } };
   }
   if (id.startsWith('element-')) {
-    const [key, rotation] = ELEMENTS[Number(id.slice(8))] || [];
-    if (key && loaded.has(key)) {
+    const [wanted, rotation] = ELEMENTS[Number(id.slice(8))] || [];
+    if (wanted === key) {
       const model = models[key];
       const [thickness, radius] = node.scale;
       const r = radius / half(model.bounds, 0);
       return { model, fields: { rotation, scale: [r, thickness / half(model.bounds, 1), r] } };
     }
   }
-  if (id.startsWith('blade-') && loaded.has('iris_blade')) {
+  if (key === 'iris_blade' && id.startsWith('blade-')) {
     return { model: models.iris_blade, fields: { scale: [1, 0.42, 0.85] } };
   }
-  if (id === 'detector' && loaded.has('sensor_detector')) {
+  if (key === 'sensor_detector' && id === 'detector') {
     const s = node.scale[1] / (2 * half(models.sensor_detector.bounds, 0));
     return { model: models.sensor_detector, fields: { rotation: FACE_FRONT, scale: [s, s, s] } };
   }
-  if (id.startsWith('ray-') && loaded.has('optical_ray_segment')) {
+  if (key === 'optical_ray_segment' && id.startsWith('ray-')) {
     return { model: models.optical_ray_segment, fields: {} };
   }
   return null;
 }
 
-/**
- * Loads The fast lens Blender kit (games/fast-lens/models/*.glb) and swaps the recipe's
- * primitive stand-ins for it. Each model falls back independently to its procedural shape
- * if its GLB or manifest is unavailable or fails to decode; shared boot() mounts the map.
- */
-export async function loadFastLensAssets(recipe) {
-  const base = new URL('./models/', import.meta.url);
-  let models;
+async function fetchManifest(base) {
   try {
     const res = await fetch(new URL('manifest.json', base));
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    models = await res.json();
+    const models = await res.json();
     if (!models || typeof models !== 'object') throw new Error('Invalid manifest');
+    return models;
   } catch (err) {
     console.warn('fast-lens: manifest unavailable, keeping procedural scene:', err);
     return null;
   }
+}
+
+async function decodeModel(base, model, key) {
+  if (!model?.file || !model?.id) return null;
+  try {
+    return await loadGltf(new URL(model.file, base).href);
+  } catch (err) {
+    console.warn(`fast-lens: falling back to procedural geometry for ${key}:`, err);
+    return null;
+  }
+}
+
+function applyOps(scene, ops) {
+  for (let i = 0; i < ops.length; i += 256) {
+    scene.apply(ops.slice(i, i + 256), { expectedRevision: scene.revision });
+  }
+}
+
+function mountModelLive(env, models, key, gltf) {
+  const model = models[key];
+  const assetKey = model.id + ':0';
+  const ops = [];
+  const updatedNodes = [];
+  const removedIds = [];
+  let addedGrip = null;
+
+  if (key === 'focus_grip_ring') {
+    for (const [id] of env.nodes) {
+      const ringMatch = id.match(/^barrel-ring-(\d+)$/);
+      if (id.startsWith('knurl-') || (ringMatch && GRIP_COVERED_RINGS.has(Number(ringMatch[1])))) {
+        removedIds.push(id);
+        ops.push({ type: 'remove-node', id });
+      }
+    }
+    const gripNode = {
+      id: 'focus-grip', parent: 'barrel', translation: [0, GRIP_CENTER, 0], rotation: IDENTITY, scale: [1, 1, 1],
+      asset: { id: model.id },
+    };
+    ops.push({ type: 'add-node', node: gripNode });
+    addedGrip = gripNode;
+  } else {
+    for (const [id, node] of env.nodes) {
+      const baseNode = env.base.get(id) || node;
+      const swap = swapNodeFields(baseNode, models, key);
+      if (!swap) continue;
+      const next = structuredClone(node);
+      place(next, swap.model, swap.fields);
+      ops.push({ type: 'remove-node', id }, { type: 'add-node', node: next });
+      updatedNodes.push([id, swap.model, swap.fields]);
+    }
+  }
+
+  if (!ops.length) return false;
+
+  const cp = env.scene.checkpoint();
+  const prevRevision = env.scene.revision;
+  env.assets.set(assetKey, gltf);
+  try {
+    applyOps(env.scene, ops);
+    env.renderer.replaceParts(env.scene.parts);
+    env.renderer.shadowsDirty = true;
+  } catch (err) {
+    console.warn(`fast-lens: mount failed for ${key}, rolling back to procedural geometry:`, err);
+    env.assets.delete(assetKey);
+    if (env.scene.revision !== prevRevision) {
+      try {
+        env.scene.restore(cp, { expectedRevision: env.scene.revision });
+        env.renderer.replaceParts(env.scene.parts);
+        env.renderer.shadowsDirty = true;
+      } catch (rbErr) {
+        console.warn(`fast-lens: rollback error for ${key}:`, rbErr);
+      }
+    }
+    gltf?.dispose?.();
+    return false;
+  } finally {
+    try { env.scene.releaseCheckpoint(cp); } catch {}
+  }
+
+  if (addedGrip) {
+    for (const id of removedIds) {
+      env.nodes.delete(id);
+      env.base.delete(id);
+    }
+    env.nodes.set('focus-grip', structuredClone(addedGrip));
+    env.base.set('focus-grip', structuredClone(addedGrip));
+  } else {
+    for (const [id, swapModel, fields] of updatedNodes) {
+      const node = env.nodes.get(id);
+      const baseNode = env.base.get(id);
+      if (node) place(node, swapModel, fields);
+      if (baseNode) place(baseNode, swapModel, fields);
+    }
+  }
+  return true;
+}
+
+/**
+ * Prepares the scene recipe for The fast lens without blocking play on GLB downloads.
+ * Normal interactive boot returns an empty live Map immediately so controls and frame 1 start
+ * right away; streamFastLensAssets(env) then decodes and mounts each GLB progressively with
+ * per-model procedural rollback on 404, corrupt decode, or mount throw.
+ * Frozen deterministic frames (?t=...) await models up front so repeated captures match.
+ */
+export async function loadFastLensAssets(recipe, context = {}) {
+  applyStudioLighting(recipe);
+  const frozen = Boolean(context?.params?.has?.('t'));
+  if (!frozen) return new Map();
+
+  const base = new URL('./models/', import.meta.url);
+  const models = await fetchManifest(base);
+  if (!models) return null;
 
   const assets = new Map();
-  const loaded = await decodeModels(base, models, MODEL_KEYS, assets);
+  const loaded = new Set();
+  await Promise.all(MODEL_KEYS.map(async key => {
+    const gltf = await decodeModel(base, models[key], key);
+    if (!gltf) return;
+    assets.set(models[key].id + ':0', gltf);
+    loaded.add(key);
+  }));
 
-  if (loaded.size > 0) applyStudioLighting(recipe);
-
-  // Only replace the 48 procedural knurl boxes and covered middle rings if FocusGripRing loaded.
   if (loaded.has('focus_grip_ring')) {
     recipe.nodes = recipe.nodes.filter(node => !node.id.startsWith('knurl-') &&
       !GRIP_COVERED_RINGS.has(Number(node.id.match(/^barrel-ring-(\d+)$/)?.[1] ?? -1)));
   }
-
   for (const node of recipe.nodes) {
-    const swap = swapNodeFields(node, models, loaded);
-    if (swap) place(node, swap.model, swap.fields);
+    for (const key of loaded) {
+      const swap = swapNodeFields(node, models, key);
+      if (swap) { place(node, swap.model, swap.fields); break; }
+    }
   }
-
   if (loaded.has('focus_grip_ring')) {
     recipe.nodes.push({
       id: 'focus-grip', parent: 'barrel', translation: [0, GRIP_CENTER, 0], rotation: IDENTITY, scale: [1, 1, 1],
       asset: { id: models.focus_grip_ring.id },
     });
   }
-
   return assets.size ? assets : null;
+}
+
+/**
+ * Progressively decodes and mounts all 12 fast-lens GLBs in the background after boot().
+ * Each model is mounted in its own try/catch transaction so any 404, decode error, or mount
+ * throw leaves that model procedural and keeps the frame loop running.
+ */
+export function streamFastLensAssets(env) {
+  if (!env || env.frozen || !(env.assets instanceof Map)) return Promise.resolve();
+  const base = new URL('./models/', import.meta.url);
+  const done = (async () => {
+    const [models] = await Promise.all([
+      fetchManifest(base),
+      loadAgentSceneModules({ nodes: [{ asset: { id: '0'.repeat(64) } }] }),
+    ]);
+    if (!models) return;
+    await Promise.all(MODEL_KEYS.map(async key => {
+      const gltf = await decodeModel(base, models[key], key);
+      if (!gltf) return;
+      mountModelLive(env, models, key, gltf);
+    }));
+  })().catch(err => {
+    console.warn('fast-lens: background asset streaming error:', err);
+  });
+  env.assetsReady = done;
+  return done;
 }
