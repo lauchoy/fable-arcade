@@ -11,12 +11,10 @@ const ASSETS = {
 const studioMaps = new WeakMap();
 
 async function loadStudioMap() {
-  const response = await fetch(new URL('./assets/studio-small-09.json', import.meta.url));
-  if (!response.ok) throw new Error(`Delphi studio map download failed: HTTP ${response.status}.`);
-  const { rgbe } = await response.json();
+  const { default: { rgbe } } = await import('./assets/studio-small-09.json', { with: { type: 'json' } });
   return createEnvironmentMap({
     ...parseRadianceHdr(Uint8Array.from(atob(rgbe), char => char.charCodeAt(0))),
-    intensity: 0.95,
+    intensity: 0.72,
     rotation: -0.5,
   });
 }
@@ -47,18 +45,18 @@ async function loadDelphiAssets(recipe) {
     recipe.environment = {
       ...recipe.environment,
       viewTransform: 'agx',
-      lightDirection: [-3, 5, 5],
+      lightDirection: [-5, 3.5, 2.7],
       keyColor: [1, 0.97, 0.92],
-      keyIntensity: 0.6,
-      fillIntensity: 0.38,
-      ambientIntensity: 0.35,
+      keyIntensity: 0.9,
+      fillIntensity: 0.21,
+      ambientIntensity: 0.22,
       specularAntiAliasing: 0.65,
       pointLights: [
-        { position: [-3, 4.6, 3.8], color: [1, 0.96, 0.9], intensity: 10, radius: 1.6 },
-        { position: [3.4, 3.1, 2.8], color: [0.93, 0.96, 1], intensity: 6, radius: 1.8 },
+        { position: [-3, 4.6, 3.8], color: [1, 0.96, 0.9], intensity: 8, radius: 1.6 },
+        { position: [3.4, 3.1, 2.8], color: [0.93, 0.96, 1], intensity: 3, radius: 1.8 },
       ],
     };
-    recipe.effects = { ...recipe.effects, ambientOcclusion: 0.06, exposure: 1.0 };
+    recipe.effects = { ...recipe.effects, ambientOcclusion: 0.19, exposure: 1.0 };
     studioMaps.set(recipe, map);
     return assets;
   } catch (error) {

@@ -40,7 +40,7 @@ def layout(recipe):
         ("backdrop", "studio-backdrop", wall),
         ("plinth", "plinth", floor),
         ("bust", "bust", floor + Vector((0, 0, cap_top))),
-        ("lettering", "name", at("name")),
+        ("lettering", "name", at("name") + Vector((.14, 0, 0))),
     ]
     for side in (-1, 1):
         column = at(f"column-{side}")
@@ -111,7 +111,7 @@ def mesh_templates(scene, parts):
     return source, templates
 
 
-def bake(scene, objects):
+def bake(scene, objects, bust):
     select(objects)
     for obj in objects:
         layer = obj.data.uv_layers.new(name=ATLAS, do_init=False)
@@ -122,7 +122,15 @@ def bake(scene, objects):
     bpy.ops.uv.smart_project(island_margin=.012)
     bpy.ops.object.mode_set(mode="OBJECT")
 
+    bust_marble = {}
+    for obj in bust:
+        for i, mat in enumerate(obj.data.materials):
+            if mat["Delphi scene material id"] == "marble":
+                if mat not in bust_marble:
+                    bust_marble[mat] = mat.copy()
+                obj.data.materials[i] = bust_marble[mat]
     source = {mat for obj in objects for mat in obj.data.materials}
+    clean_marble = set(bust_marble.values())
     # Use the near-surface finish for view-driven controls that cannot survive baking.
     for material in source:
         tree = material.node_tree
@@ -158,7 +166,7 @@ def bake(scene, objects):
                     emission.inputs["Color"].default_value = color.default_value
                 if mat["Delphi scene material id"] == "marble":
                     soften = nodes.new("ShaderNodeMixRGB")
-                    soften.inputs[0].default_value = .52
+                    soften.inputs[0].default_value = .91 if mat in clean_marble else .52
                     soften.inputs[2].default_value = (.77, .775, .772, 1)
                     tree.links.new(color.links[0].from_socket, soften.inputs[1])
                     tree.links.new(soften.outputs["Color"], emission.inputs["Color"])
@@ -200,14 +208,16 @@ def pbr_materials(images):
     inlay = bpy.data.materials.new("Delphi · polished cream ivory")
     inlay.use_nodes = True
     shader = inlay.node_tree.nodes.get("Principled BSDF")
-    shader.inputs["Base Color"].default_value = (.86,.795,.68,1)
+    shader.inputs["Base Color"].default_value = (.98, .94, .83, 1)
     shader.inputs["Roughness"].default_value = .19
+    shader.inputs["Emission Color"].default_value = (1, .94, .81, 1)
+    shader.inputs["Emission Strength"].default_value = .34
     output["inlay"] = inlay
     return output
 
 
 def scan_wafer(scene, geometry):
-    corners = [(-1.15,-.75,0), (1.15,-.75,0), (1.15,.75,0), (-1.15,.75,0)]
+    corners = [(-1.15,-.75,-.12), (1.15,-.75,-.12), (1.15,.75,.12), (-1.15,.75,.12)]
     mesh = bpy.data.meshes.new("Scan surface quad")
     mesh.from_pydata(corners, [], [(0,1,2,3)])
     uv = mesh.uv_layers.new()
@@ -225,17 +235,18 @@ def scan_wafer(scene, geometry):
     pixels = []
     for row in range(height):
         y = 1.5*((row+.5)/height-.5)
-        phase = (y/.092+.5) % 1-.5
-        raster = 1-smooth(.065,.19,abs(phase))
+        phase = (y/.095+.5) % 1-.5
+        raster = 1-smooth(.065,.20,abs(phase))
+        core = math.exp(-((y+.63)/.018)**2)
+        glow = math.exp(-((y+.63)/.065)**2)
         for col in range(width):
             x = 2.3*((col+.5)/width-.5)
             px, py = abs(x)-1.04, abs(y)-.64
             inset = .095-math.hypot(max(px,0),max(py,0))-min(max(px,py),0)
-            cleared = smooth(.60+.12*math.exp(-(y/.38)**2),1.01,abs(x))
-            edge = .21*(1-smooth(.004,.034,abs(inset-.026)))
-            pulse = .76+.16*math.cos(14*x+4*y)+.08*math.sin(29*x)
-            alpha = cleared*smooth(0,.036,inset)*pulse*(.13+.18*raster+edge)
-            pixels.extend((.43,.81,.88,alpha))
+            fade = smooth(0, .10, inset)
+            pulse = .86+.09*math.cos(14*x+4*y)+.05*math.sin(29*x)
+            alpha = fade*(.20+.20*raster*pulse+.30*glow+.26*core)
+            pixels.extend((.19+.46*core, .76+.20*core, .93+.06*core, alpha))
     image.pixels.foreach_set(pixels)
     image.pack()
     mat = bpy.data.materials.new("Delphi · translucent scanner")
@@ -291,6 +302,7 @@ def verify_studio(gltf):
         pbr = material["pbrMetallicRoughness"]
         if material["name"] == "Delphi · polished cream ivory":
             assert pbr["roughnessFactor"] < .2 and pbr["baseColorFactor"][0] > pbr["baseColorFactor"][2]
+            assert min(material["emissiveFactor"]) > 0
             continue
         assert pbr.get("baseColorTexture") and pbr.get("metallicRoughnessTexture")
         assert material["normalTexture"]["scale"] <= .5
@@ -315,12 +327,14 @@ def main():
     source, templates = mesh_templates(scene, parts)
     static = list(layout(recipe))
     surfaces = [obj for key in dict.fromkeys(key for key, _, _ in static) for obj in templates[key]]
-    materials = pbr_materials(bake(scene, surfaces))
+    materials = pbr_materials(bake(scene, surfaces, templates["bust"]))
     for obj in surfaces:
         for i, material in enumerate(obj.data.materials):
             key = "inlay" if material.get("Delphi kit variant") == "Polished ivory inlay" else (
                 material["Delphi scene material id"] == "gold")
             obj.data.materials[i] = materials[key]
+            if key == "inlay":
+                obj.location.y -= .023
         for layer in list(obj.data.uv_layers):
             if layer.name != ATLAS:
                 obj.data.uv_layers.remove(layer)
