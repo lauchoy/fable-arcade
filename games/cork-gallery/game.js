@@ -1,7 +1,7 @@
 import { boot } from '../shared/scene-runtime.js';
-import { gallery } from './gallery.js';
+import { loadCorkGalleryAssets, setupCorkGallery } from './asset-loader.js';
 
-boot('cork-gallery', gallery).then(() => {
+boot('cork-gallery', setupCorkGallery, loadCorkGalleryAssets).then(() => {
   document.querySelector('#loading').hidden = true;
 }).catch(error => {
   console.error(error);
