@@ -245,7 +245,8 @@ function setup(e) {
       else e.hide('paper-' + i);
     }
     const openTin = s.area === 2 && (s.phase === 'clear' || s.phase === 'won');
-    e.set('tin-lid', { translation: openTin ? [0, 1.27, -30.97] : [0, 0.98, -30.52] });
+    const [x, y, z] = e.base.get('tin-lid').translation;
+    e.set('tin-lid', { translation: openTin ? [x, y + 0.29, z - 0.45] : [x, y, z] });
     e.rotate('tin-lid', [1, 0, 0], openTin ? 1.06 : 0);
     for (let i = 0; i < 3; i++) e.hide('biscuit-' + i, !openTin);
     drawTrace(e, reduceMotion.matches ? null : s.trace);
