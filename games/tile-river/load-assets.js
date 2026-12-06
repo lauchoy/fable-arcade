@@ -208,6 +208,7 @@ function mountStream(env, recipe, models, assets, readBoard, fallbackBoard, sign
   const rejected = new Set();
   const available = model => mounted.has(model);
   let scene, rendered = original, lastBoard, mooredPosition, replacing = false, enabled = false, stopped = false;
+  let boatTranslation, boatScale;
 
   // The runtime still owns the procedural scene and the boat's gameplay transforms.
   renderer.updateParts = (parts, options) => {
@@ -280,14 +281,19 @@ function mountStream(env, recipe, models, assets, readBoard, fallbackBoard, sign
           translation: available(model) ? translation : [translation[0], translation[1], .145],
           scale: available(model) ? scale : scale.map((value, axis) => value * LINK_SCALE[axis]),
         }));
-      ops.push({ type: 'set-node', id: 'boat', translation: boat.translation, scale: boat.scale });
-      ops.push({
-        type: 'set-node', id: 'river-moored-boat',
-        translation: mooredPosition,
-        scale: boat.scale[0] > .01 ? HIDDEN : [1.3, 1.3, 1.3],
-      });
-      for (let i = 0; i < ops.length; i += 256) scene.apply(ops.slice(i, i + 256), { expectedRevision: scene.revision });
-      updateParts(scene.parts);
+      if (changed || boat.translation.some((value, axis) => value !== boatTranslation?.[axis])
+          || boat.scale.some((value, axis) => value !== boatScale?.[axis])) {
+        boatTranslation = [...boat.translation];
+        boatScale = [...boat.scale];
+        ops.push({ type: 'set-node', id: 'boat', translation: boatTranslation, scale: boatScale });
+        ops.push({
+          type: 'set-node', id: 'river-moored-boat',
+          translation: mooredPosition,
+          scale: boatScale[0] > .01 ? HIDDEN : [1.3, 1.3, 1.3],
+        });
+        for (let i = 0; i < ops.length; i += 256) scene.apply(ops.slice(i, i + 256), { expectedRevision: scene.revision });
+        updateParts(scene.parts);
+      }
       if (!enabled && api) {
         if (!canvas.parentElement?.hasAttribute('data-canvas-board')) {
           if (snapshot && 'inset' in snapshot) api.setCanvasBoard(true, { margin: MARGIN });

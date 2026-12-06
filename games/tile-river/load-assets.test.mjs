@@ -172,3 +172,52 @@ test('the loader fits the frame and terminal basins while 3D tiles track the ins
   await page.setViewportSize({ width: 390, height: 844 });
   await check();
 });
+
+test('idle 3D frames do not invalidate shadows but board changes and boat movement do', async t => {
+  const page = await open(t);
+  await page.goto(url);
+  await page.waitForFunction(() => window.__arcadeEnv?.assets.size === 16
+    && document.querySelector('#tiles').hasAttribute('data-canvas-board'));
+  await page.waitForFunction(() => window.__arcadeEnv.renderer.fitParts.some(part => part.name.startsWith('river-sea-water/')));
+  await page.evaluate(() => {
+    const { renderer } = window.__arcadeEnv;
+    let dirty = renderer.shadowsDirty;
+    window.shadowInvalidations = 0;
+    window.instanceUploads = 0;
+    const gl = renderer.context;
+    const upload = gl.bufferSubData;
+    gl.bufferSubData = function(...args) {
+      if (renderer.batches.some(batch => batch.instanceData === args[2])) window.instanceUploads++;
+      return upload.apply(this, args);
+    };
+    Object.defineProperty(renderer, 'shadowsDirty', {
+      get: () => dirty,
+      set: value => { if (value) window.shadowInvalidations++; dirty = value; },
+    });
+  });
+  const idle = await page.evaluate(() => new Promise(resolve => {
+    const { frame } = window.__arcadeEnv;
+    function check() {
+      if (window.__arcadeEnv.frame >= frame + 3) resolve([window.shadowInvalidations, window.instanceUploads]);
+      else requestAnimationFrame(check);
+    }
+    requestAnimationFrame(check);
+  }));
+  assert.deepEqual(idle, [0, 0]);
+  await page.locator('[data-tile="12"]').click();
+  await page.waitForFunction(() => window.shadowInvalidations > 0);
+  await page.locator('[data-tile="14"]').click();
+  await page.evaluate(() => {
+    let now = performance.now();
+    performance.now = () => now;
+    window.advanceBoat = () => { now += 700; };
+  });
+  await page.getByRole('button', { name: 'Sail boat', exact: true }).click();
+  const moving = await page.evaluate(() => {
+    const boat = window.__arcadeEnv.nodes.get('boat');
+    return { x: boat.translation[0], invalidations: window.shadowInvalidations };
+  });
+  await page.evaluate(() => window.advanceBoat());
+  await page.waitForFunction(({ x, invalidations }) =>
+    window.__arcadeEnv.nodes.get('boat').translation[0] > x && window.shadowInvalidations > invalidations, moving);
+});
