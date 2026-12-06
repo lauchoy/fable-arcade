@@ -5,6 +5,10 @@ const identity = [0, 0, 0, 1];
 const unit = [1, 1, 1];
 const yaw = angle => quat([0, 1, 0], angle);
 const ringLightOffsets = [[1.15, 0], [-1.15, 0], [0, 1.15], [0, -1.15]];
+const mountedKit = [
+  'armored-vehicle', 'breakaway-panel', 'capture-ring', 'first-person-hands',
+  'flyover-aircraft', 'squad-trooper', 'timber-adversary', 'tower-shell',
+];
 function localAssetId(name) {
   const bytes = new TextEncoder().encode(name);
   if (bytes.length > 31) throw Error('Breakwater local asset name is too long: ' + name);
@@ -21,7 +25,7 @@ export async function loadBreakwaterAssets(recipe) {
   const url = path => new URL('./assets/' + path, import.meta.url).href;
   const manifest = await (await fetch(url('kit/manifest.json'))).json();
   const sharedTextures = createSharedTextures();
-  const paths = [...Object.keys(manifest).map(id => 'kit/' + id),
+  const paths = [...mountedKit.map(id => 'kit/' + id),
     'scenes/route', 'scenes/market-square', 'scenes/tram-bridge', 'scenes/tower-yard'];
   const assets = new Map();
   const models = new Map();
