@@ -1,10 +1,11 @@
 import { createSharedTextures, loadGltf } from '../../assets/67js/gltf.js';
 
 const parts = [
-  'carpet-floor', 'side-wall', 'end-wall', 'doorway', 'gate', 'open-marker',
-  'floor-stripe', 'lane-tape', 'crate', 'capture-ring', 'box-bot', 'windup-beacon',
-  'tin-body', 'tin-lid', 'biscuit', 'paper-ball',
+  'fort-set', 'gate', 'open-marker', 'lane-tape', 'capture-ring', 'box-bot',
+  'gate-crate', 'tunnel-crate', 'tower-crate', 'stack-carton', 'rim-carton',
+  'windup-beacon', 'tin-body', 'tin-lid', 'biscuit', 'paper-ball',
 ];
+const shadowless = new Set(['lane-tape', 'capture-ring', 'paper-ball']);
 const catalog = new Map(parts.map(part => [
   Array.from(`${part}/box-fort`, char => char.charCodeAt(0).toString(16)).join('').padEnd(64, '0'),
   part,
@@ -19,11 +20,10 @@ export async function loadAssets(recipe) {
       const part = catalog.get(id);
       if (!part) throw new Error(`Unknown Box Fort asset: ${id}`);
       const model = await loadGltf(new URL(`./assets/${part}.glb`, import.meta.url), {
-        sharedTextures, maxBytes: 4 * 1024 * 1024,
+        sharedTextures, maxBytes: (part === 'fort-set' ? 8 : 4) * 1024 * 1024,
       });
-      if (['floor-stripe', 'lane-tape', 'capture-ring', 'paper-ball'].includes(part)) {
-        model.parts = model.parts.map(mesh => ({ ...mesh, castShadow: false }));
-      }
+      model.parts = model.parts.map(mesh => shadowless.has(part) ||
+        (part === 'fort-set' && mesh.name.startsWith('Decor_')) ? { ...mesh, castShadow: false } : mesh);
       assets.set(`${id}:0`, model);
     }
   } catch (error) {

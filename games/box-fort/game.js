@@ -1,3 +1,4 @@
+import { createEnvironmentMap } from '../../assets/67js/hdri.js';
 import { boot } from '../shared/scene-runtime.js';
 import { loadAssets } from './asset-loader.js';
 import { begin, botCenter, bounds, clamp, enterRoom, eye, MAGAZINE, MAX_STARS, retry, ROOMS, step, view } from './fort-logic.js';
@@ -58,6 +59,10 @@ function drawTrace(e, trace) {
 }
 
 function setup(e) {
+  e.light = {
+    ...e.scene.environment,
+    map: createEnvironmentMap({ width: 8, height: 4, data: new Float32Array(8 * 4 * 3).fill(0.22) }),
+  };
   const s = e.state;
   const stateParam = e.params.get('state');
   const named = namedAreas.indexOf(stateParam);
