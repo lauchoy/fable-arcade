@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
+import { startBoard, traceRiver } from './board.js';
 
 const base = process.env.RIVER_TEST_URL || 'http://localhost:8080';
 
@@ -82,4 +83,110 @@ test('a stale tab cannot overwrite a cleared or later wall', async t => {
   assert.deepEqual([position(afterClear), position(afterAdvance)], [[1, true], [2, false]]);
   assert.equal(afterClear, cleared);
   assert.equal(afterAdvance, advanced);
+});
+
+test('board hook publishes rendering state and preserves accessible controls over the canvas', async t => {
+  const context = await play(t);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => {
+    window.boardEvents = [];
+    window.addEventListener('tileriver:board', ({ detail }) => {
+      if (!window.boardEvents.length) {
+        window.initialSvgMode = !document.querySelector('#tiles').hasAttribute('data-canvas-board')
+          && document.querySelector('#stage').parentElement === document.body
+          && getComputedStyle(document.querySelector('[data-tile="10"] svg')).display !== 'none';
+      }
+      window.boardEvents.push(detail);
+    });
+  });
+  await page.goto(base + '/games/tile-river/index.html?seed=7');
+  const grid = page.getByRole('grid', { name: 'The spring' });
+  const tile = index => grid.locator(`[data-tile="${index}"]`);
+  await page.locator('#loading').waitFor({ state: 'hidden' });
+  await tile(10).waitFor();
+  const initial = await page.evaluate(() => {
+    const snapshot = window.tileRiver.getBoard();
+    return {
+      snapshot, notified: window.boardEvents.length === 1 && window.boardEvents[0] === snapshot,
+      immutable: [snapshot, snapshot.cells, snapshot.cells[0], snapshot.cells[0].wetLanes].every(Object.isFrozen),
+      initialSvgMode: window.initialSvgMode,
+    };
+  });
+  const board = startBoard(0, 7);
+  const { wet } = traceRiver(board);
+  assert.deepEqual(initial, {
+    snapshot: {
+      size: 5, level: 0, high: false,
+      cells: board.tiles.map(({ type, rotation, face }, index) => {
+        const wetLanes = wet.filter(step => step.index === index).map(step => step.lane);
+        return { type, rotation, face, wet: wetLanes.length > 0, wetLanes };
+      }),
+    },
+    notified: true, immutable: true, initialSvgMode: true,
+  });
+
+  if (await grid.getAttribute('data-canvas-board') === null) {
+    await page.evaluate(() => window.tileRiver.setCanvasBoard(true));
+  }
+  for (const width of [1280, 390]) {
+    if (width === 390) await page.setViewportSize({ width, height: 844 });
+    const layout = await grid.evaluate(element => {
+      const canvas = element.querySelector('#stage');
+      const tile = element.querySelector('[data-tile="11"]');
+      return {
+        aligned: ['x', 'y', 'width', 'height'].every(key =>
+          canvas.getBoundingClientRect()[key] === element.getBoundingClientRect()[key]),
+        opacity: getComputedStyle(canvas).opacity,
+        background: getComputedStyle(tile).backgroundColor,
+        svg: getComputedStyle(tile.querySelector('svg')).display,
+      };
+    });
+    assert.deepEqual(layout, { aligned: true, opacity: '1', background: 'rgba(0, 0, 0, 0)', svg: 'none' }, `${width}px`);
+  }
+
+  await tile(11).focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await tile(12).evaluate(button => button === document.activeElement && button.matches(':focus-visible')), true);
+  assert.equal(await grid.getByRole('button', { name: /^row 3, column 3\. Straight\..*Dry path\./i }).count(), 1);
+  await page.keyboard.press('Space');
+  assert.equal(await grid.getByRole('button', { name: /^row 3, column 3\. Straight\..*Wet path\./i }).count(), 1);
+  await page.getByRole('button', { name: 'Hint', exact: true }).dispatchEvent('click');
+  const snapshots = await page.evaluate(() => window.boardEvents);
+  assert.equal(snapshots.length, 2, 'a hint is not a board change');
+  assert.deepEqual(snapshots[0], initial.snapshot, 'old snapshots do not change');
+  assert.deepEqual(snapshots[1].cells[12], { type: 'straight', rotation: 2, face: 0, wet: true, wetLanes: [0] });
+  await tile(14).dispatchEvent('click');
+  await page.getByRole('button', { name: 'Sail boat', exact: true }).dispatchEvent('click');
+  assert.equal(await page.getByRole('button', { name: 'Next wall', exact: true }).isVisible(), true);
+  assert.equal(await page.locator('#boat').isVisible(), false);
+  await page.evaluate(() => window.tileRiver.setCanvasBoard(false));
+  assert.equal(await tile(12).locator('svg').isVisible(), true);
+  assert.equal(await page.locator('#boat').isVisible(), true);
+  await page.evaluate(() => window.tileRiver.setCanvasBoard(true));
+  assert.equal(await tile(12).locator('svg').isVisible(), false);
+  assert.equal(await grid.locator('#stage').isVisible(), true);
+});
+
+test('the board hook lists wet bridge lanes in channel order', async t => {
+  const board = startBoard(1, 7);
+  const { tiles } = board;
+  for (const [a, b] of [[10, 0], [5, 2], [6, 1], [7, 3], [18, 9]]) {
+    [tiles[a], tiles[b]] = [tiles[b], tiles[a]];
+  }
+  for (const [index, rotation] of [[10, 1], [5, 3], [6, 0], [7, 0], [17, 2], [18, 1], [13, 0]]) {
+    tiles[index].rotation = rotation;
+  }
+  assert.deepEqual(traceRiver(board).wet.filter(step => step.index === 12).map(step => step.lane), [1, 0]);
+
+  const context = await play(t);
+  const page = await context.newPage();
+  await page.goto(base);
+  await page.evaluate(board => {
+    localStorage.setItem('fable-arcade.tile-river.v1.' + Arcade.player().id + '.7',
+      JSON.stringify({ version: 1, level: 1, moves: 0, hints: 0, elapsed: 0, sailed: false, board }));
+  }, board);
+  await page.goto(base + '/games/tile-river/index.html?seed=7');
+  await page.getByRole('grid', { name: 'The bridge' }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.tileRiver.getBoard().cells[12].wetLanes), [0, 1]);
 });

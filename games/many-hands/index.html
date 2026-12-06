@@ -5,14 +5,29 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="../../assets/favicon.svg">
 <link rel="stylesheet" href="../shared/scene.css">
-<title>many-hands - The Thirteen</title>
+<link rel="stylesheet" href="./many-hands.css">
+<title>Many hands - The Thirteen</title>
 </head>
-<body>
-<canvas id="stage" aria-label="Interactive 3D game"></canvas>
-<header class="hud"><div class="eyebrow">THE THIRTEEN / 67.JS</div><h1 id="title"></h1><p id="hint"></p></header>
-<section class="dock" aria-label="Game controls"><div id="status" role="status"></div><div id="controls"></div><div id="details"></div></section>
+<body class="many-hands">
+<canvas id="stage" aria-label="The workshop. Tap a helper to send it to its job."></canvas>
+<header class="hud"><div class="eyebrow">THE THIRTEEN / AN INTERACTIVE FILM</div><h1 id="title"></h1><p id="hint"></p></header>
+<aside class="film" aria-label="Workshop plan">
+  <div id="status" role="status"></div>
+  <div id="progress" class="progress" aria-hidden="true"><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span></div>
+  <div id="controls" class="plan" aria-label="Jobs"></div>
+  <section id="end" hidden aria-label="Game result">
+    <div class="eyebrow">PROGRESS SAVED</div>
+    <h2>The music box plays</h2>
+    <p id="end-score"></p>
+    <p class="end-line">Eight helpers built one music box together. Watch any chapter again.</p>
+    <div id="replays" class="replays"></div>
+    <div class="end-actions"><button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button></div>
+  </section>
+  <ol id="captions" class="captions" aria-label="Captions"></ol>
+  <div id="film-tools" class="film-tools" aria-label="Film controls"></div>
+  <div id="details"></div>
+</aside>
 <nav class="tools" aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Restart</button><button id="sound" type="button">Enable sound</button></nav>
-<section id="end" hidden aria-label="Game result"><div class="end-card"><div class="eyebrow">PROGRESS SAVED</div><h2>Game cleared</h2><p id="end-score"></p><button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button></div></section>
 <div id="loading" role="status">Loading the 3D scene.</div>
 <script src="../../assets/sdk.js"></script>
 <script src="../../assets/manifest.js"></script>
