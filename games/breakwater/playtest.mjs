@@ -3,57 +3,71 @@ import path from 'node:path';
 import { CHECKPOINT_KEY, POINTS, RING_RADIUS, checkpoint, insideRing } from './operation.js';
 
 const WAIT = { timeout: 25000 };
+const CROSSING_WAIT = { timeout: 60000 };
 const wait = (page, predicate, arg) => page.waitForFunction(predicate, arg, WAIT);
 const read = page => page.evaluate(() => window.__game.state);
 const ready = page => wait(page, () => window.__game?.frame > 0 && document.querySelector('#loading').hidden);
 
 const modelFailures = ['404', 'corrupt GLB', 'mount throw'];
 
+async function failModel(page, url, { name, placement, failure }, { deferDraw = false } = {}) {
+  const model = '**/games/breakwater/assets/kit/' + name + '.glb';
+  const mountThrow = failure === 'mount throw';
+  const forcedError = 'Forced ' + name + ' mount failure';
+  let releaseModel;
+  const held = new Promise(resolve => { releaseModel = resolve; });
+  await page.route(model, async route => {
+    if (mountThrow) {
+      await held;
+      await route.continue();
+    } else if (failure === '404') await route.fulfill({ status: 404 });
+    else await route.fulfill({ status: 200, contentType: 'model/gltf-binary', body: 'glTF' });
+  });
+  const response = page.waitForResponse(model, { timeout: 60000 });
+  const skipped = page.waitForEvent('console', {
+    predicate: message => message.type() === 'warning' && message.text().startsWith('Breakwater asset skipped: ' + name + ' '),
+    timeout: 60000,
+  });
+  const [result, warning] = await Promise.all([response, skipped, (async () => {
+    try {
+      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      if (deferDraw) {
+        await ready(page);
+        await page.evaluate(() => {
+          const env = window.__game;
+          const draw = env.renderer.render;
+          window.resumeBreakwaterDraw = () => { env.renderer.render = draw; };
+          env.renderer.render = () => {};
+        });
+      }
+      if (!mountThrow) return;
+      await ready(page);
+      await page.evaluate(({ placement, forcedError }) => {
+        const { scene, renderer } = window.__game;
+        const replaceParts = renderer.replaceParts;
+        renderer.replaceParts = function (...args) {
+          const result = replaceParts.apply(this, args);
+          if (scene.inspect().assets?.some(asset => asset.node === placement)) {
+            this.replaceParts = replaceParts;
+            throw Error(forcedError);
+          }
+          return result;
+        };
+      }, { placement, forcedError });
+    } finally { releaseModel(); }
+  })()]);
+  assert.equal(result.status(), failure === '404' ? 404 : 200);
+  if (mountThrow) assert.ok(warning.text().includes(forcedError));
+  else assert.match(warning.text(), failure === '404' ? /glTF fetch failed \(404\)/ : /Invalid GLB version or declared length/);
+  await ready(page);
+}
+
 export async function checkModelFallback(browser, url, failure) {
   const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   try {
-    const ring = '**/games/breakwater/assets/kit/capture-ring.glb';
-    const mountThrow = failure === 'mount throw';
-    let releaseRing;
-    const held = new Promise(resolve => { releaseRing = resolve; });
-    await page.route(ring, async route => {
-      if (mountThrow) {
-        await held;
-        await route.continue();
-      } else if (failure === '404') await route.fulfill({ status: 404 });
-      else await route.fulfill({ status: 200, contentType: 'model/gltf-binary', body: 'glTF' });
-    });
-    const response = page.waitForResponse(ring, { timeout: 60000 });
-    const skipped = page.waitForEvent('console', {
-      predicate: message => message.type() === 'warning' && message.text().startsWith('Breakwater asset skipped: capture-ring '),
-      timeout: 60000,
-    });
-    const [result, warning] = await Promise.all([response, skipped, (async () => {
-      await page.goto(url + '?state=a', { waitUntil: 'domcontentloaded' });
-      if (!mountThrow) return;
-      try {
-        await ready(page);
-        await page.evaluate(() => {
-          const { scene, renderer } = window.__game;
-          const replaceParts = renderer.replaceParts;
-          renderer.replaceParts = function (...args) {
-            const result = replaceParts.apply(this, args);
-            if (scene.inspect({ ids: ['zone-0'] }).assets?.some(asset => asset.node === 'zone-0-kit')) {
-              this.replaceParts = replaceParts;
-              throw Error('Forced capture-ring mount failure');
-            }
-            return result;
-          };
-        });
-      } finally { releaseRing(); }
-    })()]);
-    assert.equal(result.status(), failure === '404' ? 404 : 200);
-    const expectedWarning = mountThrow ? /Forced capture-ring mount failure/ :
-      failure === '404' ? /glTF fetch failed \(404\)/ : /Invalid GLB version or declared length/;
-    assert.match(warning.text(), expectedWarning);
-    await ready(page);
+    await failModel(page, url + '?state=a', { name: 'capture-ring', placement: 'zone-0-kit', failure });
     const otherModels = ['weapon-hands', 'enemy-0-kit'];
     await page.waitForFunction(ids => window.__game.error || ids.every(id => window.__game.nodes.has(id)),
       otherModels, { timeout: 60000 });
@@ -75,6 +89,118 @@ export async function checkModelFallback(browser, url, failure) {
     const mounted = await page.evaluate(() => window.__game.scene.inspect().assets.map(asset => asset.node));
     for (const id of otherModels) assert.ok(mounted.includes(id), id + ' should still mount');
     assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+}
+
+async function checkEffectFallback(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await failModel(page, url + '?state=b', { name: 'first-person-carbine', failure: '404' }, { deferDraw: true });
+    await page.waitForFunction(() => ['launcher', 'weapon-hands'].every(id => window.__game.nodes.has(id)),
+      null, { timeout: 60000 });
+    await page.evaluate(() => window.resumeBreakwaterDraw());
+    const weapon = () => page.evaluate(() => {
+      const { scene, renderer, nodes } = window.__game;
+      return {
+        carbineMounted: nodes.has('carbine'),
+        barrelRendered: renderer.partLocations.has(scene.parts.find(part => part.name === 'weapon-barrel')),
+        barrelScale: nodes.get('weapon-barrel').scale[0],
+        launcherVisible: nodes.get('launcher').scale[0] > .01,
+      };
+    });
+    const equip = async equipped => {
+      const frame = await page.evaluate(value => {
+        window.__game.state.equipped = value;
+        return window.__game.frame;
+      }, equipped);
+      await wait(page, start => window.__game.frame > start + 1, frame);
+    };
+    const procedural = { carbineMounted: false, barrelRendered: true, barrelScale: .15, launcherVisible: false };
+    await equip(false);
+    assert.deepEqual(await weapon(), procedural);
+    await equip(true);
+    const launcher = await weapon();
+    assert.ok(launcher.launcherVisible && launcher.barrelScale < .01);
+    assert.ok(await page.evaluate(() => {
+      const { nodes } = window.__game;
+      return nodes.get('launcher').translation[1] > nodes.get('weapon-hands').translation[1];
+    }), 'the raised launcher leaves room for the support hand below the tube');
+    await equip(false);
+    assert.deepEqual(await weapon(), procedural);
+    assert.deepEqual(await page.evaluate(() => ({
+      fallbackHidden: document.querySelector('#fallback').hidden,
+      runtimeError: window.__game.error ?? null,
+    })), { fallbackHidden: true, runtimeError: null });
+    assert.deepEqual(errors, []);
+    console.log('Breakwater effect fallback: carbine 404, procedural rifle retained, kit launcher swapped in and out.');
+  } finally { await page.close(); }
+}
+
+const effectFailures = [
+  { name: 'amber-projectile', failure: '404', placement: 'shot-0-amber', pose: 'shot-0-amber-pose', procedural: 'shot-0' },
+  { name: 'drifting-smoke', failure: '404', placement: 'smoke-card-0-sprite', pose: 'smoke-card-0', procedural: 'smoke' },
+  { name: 'pale-projectile', failure: 'corrupt GLB', placement: 'shot-1-pale', pose: 'shot-1-pale-pose', procedural: 'shot-1' },
+  { name: 'bridge-launcher', failure: 'mount throw', placement: 'launcher', pose: 'launcher', procedural: 'weapon-barrel' },
+];
+
+async function checkOtherEffectFallback(browser, url, failed) {
+  const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await failModel(page, url + '?state=c', failed, { deferDraw: true });
+    const others = [
+      { placement: 'carbine', pose: 'carbine' },
+      ...effectFailures.filter(test => test !== failed),
+    ];
+    await page.waitForFunction(ids => {
+      const { error, nodes } = window.__game;
+      return error || ids.every(id => nodes.has(id));
+    }, others.map(test => test.placement), { timeout: 60000 });
+    const frame = await page.evaluate(equipped => {
+      window.resumeBreakwaterDraw();
+      const env = window.__game;
+      const update = env.update;
+      env.update = dt => {
+        Object.assign(env.state, {
+          equipped,
+          smoke: 6.8,
+          tracers: [
+            { a: [0, 1, -24], b: [0, 1, -27], age: .02 },
+            { a: [1, 1, -27], b: [0, 1, -24], age: .02, enemy: true },
+          ],
+        });
+        update(dt);
+      };
+      return env.frame;
+    }, failed.name === 'bridge-launcher');
+    await wait(page, start => window.__game.frame > start + 1, frame);
+    const observed = await page.evaluate(({ failed, others }) => {
+      const { error, nodes, scene, renderer } = window.__game;
+      const placements = scene.inspect().assets.map(asset => asset.node);
+      const visible = id => nodes.get(id)?.scale[0] > .01;
+      return {
+        proceduralVisible: visible(failed.procedural),
+        proceduralRendered: renderer.partLocations.has(scene.parts.find(part => part.name === failed.procedural)),
+        failedMounted: nodes.has(failed.pose) || placements.includes(failed.placement),
+        othersMounted: others.every(({ placement }) => placements.includes(placement)),
+        othersSwapped: others.every(({ pose, procedural }) => {
+          if (pose === 'carbine') return visible(pose) !== (failed.name === 'bridge-launcher');
+          if (pose === 'launcher') return !visible(pose);
+          return visible(pose) && !visible(procedural);
+        }),
+        fallbackHidden: document.querySelector('#fallback').hidden,
+        runtimeError: error ?? null,
+      };
+    }, { failed, others });
+    assert.deepEqual(observed, {
+      proceduralVisible: true, proceduralRendered: true, failedMounted: false,
+      othersMounted: true, othersSwapped: true, fallbackHidden: true, runtimeError: null,
+    });
+    assert.deepEqual(errors, []);
+    console.log(`Breakwater effect fallback: ${failed.name} ${failed.failure}, procedural visual retained, other effects mounted and frames advanced.`);
   } finally { await page.close(); }
 }
 
@@ -243,6 +369,12 @@ export async function playBreakwater(browser, base, shots, record = false) {
     try { await checkModelFallback(browser, url, failure); }
     catch (error) { errors.push(failure + ' asset fallback: ' + error.message); }
   }
+  try { await checkEffectFallback(browser, url); }
+  catch (error) { errors.push('carbine asset fallback: ' + error.message); }
+  for (const test of effectFailures) {
+    try { await checkOtherEffectFallback(browser, url, test); }
+    catch (error) { errors.push(test.name + ' ' + test.failure + ' asset fallback: ' + error.message); }
+  }
   for (const mobile of [false, true]) {
     const mode = mobile ? 'touch' : 'desktop';
     const viewport = mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 };
@@ -328,9 +460,9 @@ export async function playBreakwater(browser, base, shots, record = false) {
       await input.press('#smoke-button', 'KeyG');
       await wait(page, () => window.__game.state.smoke > 0);
       await input.forward(-25.45);
-      await wait(page, () => window.__game.state.squad > 1.15);
+      await page.waitForFunction(() => window.__game.state.squad > 1.15, null, CROSSING_WAIT);
       if (record) await shot('squad-crossing');
-      await wait(page, () => window.__game.done);
+      await page.waitForFunction(() => window.__game.done, null, CROSSING_WAIT);
       assert.equal(await page.locator('#debrief li').count(), 3);
       assert.equal(await page.locator('#again:focus').count(), 1);
       assert.equal(await page.evaluate(() => localStorage.getItem('fable-arcade.breakwater.checkpoint.v1')), null);
