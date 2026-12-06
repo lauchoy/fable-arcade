@@ -1,9 +1,8 @@
 import { boot } from '../shared/scene-runtime.js';
-import { tarn } from '../shared/products.js';
+import { tarn, fallback } from './tarn.js';
 
-boot('tarn', tarn).then(() => {
+boot('tarn', tarn).catch(fallback).then(() => {
+  document.querySelector('#workbench').inert = false;
   document.querySelector('#loading').hidden = true;
-}).catch(error => {
-  console.error(error);
-  document.querySelector('#loading').textContent = 'The 3D scene could not start. This game needs WebGL2. Press Restart to try again.';
+  document.querySelector('#start').focus({ preventScroll: true });
 });

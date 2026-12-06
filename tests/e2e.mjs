@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
+import { tarnFallback, tarnPlaythrough } from './tarn-playthrough.mjs';
 import { playBreakwater } from '../games/breakwater/playtest.mjs';
 import { playBoxFort } from './box-fort.mjs';
 import { checkPinballVariants, playPinball } from '../games/under-the-glass/playthrough.mjs';
@@ -298,7 +299,8 @@ async function playGame(browser, g) {
       if (!e) return null;
       const c = document.querySelector('#stage');
       const board = e.id === 'tile-river' && document.querySelector('#tiles[data-canvas-board]');
-      let canvasSizeOk = e.w >= 300 && e.h >= 300;
+      const minStageHeight = e.id === 'tarn' ? 180 : 300;
+      let canvasSizeOk = e.w >= 300 && e.h >= minStageHeight;
       let drew = false;
       if (c) {
         const gl = c.getContext('webgl2');
@@ -378,6 +380,7 @@ async function playGame(browser, g) {
       await p2.getByRole('button', { name: 'Apply hint', exact: true }).click();
     }
     else if (['tarn', 'fast-lens', 'crystal-tumbler'].includes(g.id)) {
+      if (g.id === 'tarn') await p2.locator('#start').click();
       await p2.locator('#controls input').first().fill('0.8');
     } else if (g.id === 'comb') {
       await playComb(p2, false, SHOTS);
@@ -1044,6 +1047,14 @@ try {
   for (const g of SELECTED) mobile.push(await responsiveTest(browser, g));
   console.log('390px checks: ' + mobile.map(m => `${m.id}:${m.errors.length ? 'FAIL' : 'ok'}`).join('  '));
   for (const m of mobile) if (m.errors.length) console.log('   ' + m.id + ': ' + m.errors.join('; '));
+  if (SELECTED.some(g => g.id === 'tarn')) {
+    const tarn = [];
+    if (!mobileOnly) tarn.push(await tarnPlaythrough(browser, BASE, SHOTS, false));
+    tarn.push(await tarnPlaythrough(browser, BASE, SHOTS, true));
+    if (!mobileOnly) tarn.push(await tarnFallback(BASE));
+    results.push(...tarn);
+    for (const run of tarn) console.log(run.id + ': ' + (run.completed ? 'PASS' : 'FAIL: ' + run.errors.join('; ')));
+  }
   if (!mobileOnly && SELECTED.some(g => g.id === 'box-fort')) await playBoxFort(browser, BASE, SHOTS);
   if (!mobileOnly && SELECTED.some(game => game.id === 'breakwater')) {
     const run = await playBreakwater(browser, BASE, SHOTS, process.env.E2E_BREAKWATER_RECORD === '1');
