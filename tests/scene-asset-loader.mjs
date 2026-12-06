@@ -97,12 +97,28 @@ try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('console', m => {
+      if (m.type() === 'error' && !(id === 'delphi' && m.location().url.endsWith('/scan.glb'))) errors.push(m.text());
+    });
+    const requests = [];
+    let release;
+    if (id === 'delphi') {
+      const gate = new Promise(resolve => { release = resolve; });
+      await page.route('**/games/delphi/assets/*.glb', async route => {
+        const file = path.basename(new URL(route.request().url()).pathname);
+        requests.push(file);
+        await gate;
+        return route.fulfill(file === 'scan.glb' ? { status: 404, body: 'missing' } : {
+          contentType: 'model/gltf-binary', path: GLB_FILE,
+        });
+      });
+    }
     await page.goto(`http://127.0.0.1:${PORT}/games/${id}/index.html?t=1`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__arcadeEnv?.frame > 0, null, { timeout: 25000 });
     const info = await page.evaluate(() => ({
       frame: window.__arcadeEnv.frame,
-      error: window.__arcadeEnv.error || null
+      error: window.__arcadeEnv.error || null,
+      originalDelphi: window.__arcadeEnv.assets?.size === 0 && window.__arcadeEnv.nodes.has('head'),
     }));
     assert.deepEqual(errors, [], `${id}: unexpected errors`);
     assert(info.frame > 0, `${id}: expected rendered frames`);
@@ -142,6 +158,22 @@ try {
       assert(snow.scale.every(axis => axis > 1) && Math.abs(snow.rotation[0]) > 0.3,
         'the crystal is enlarged and its face is tilted toward the camera');
       assert.deepEqual(errors, [], 'the-seed: chapter states must render without errors');
+    }
+    if (id === 'delphi') {
+      assert(info.originalDelphi, 'render fallback before any asset response');
+      await page.getByRole('group', { name: 'Scan marks' }).getByRole('button', { name: 'Scan collar mark' }).click();
+      assert.equal(await page.evaluate(() => window.__arcadeEnv.state.scanned.includes(0)), true,
+        'load events must not block user actions');
+      release();
+      await page.waitForFunction(() => window.__arcadeEnv?.assets?.size === 2);
+      assert.deepEqual(requests.sort(), ['marker.glb', 'scan.glb', 'studio.glb']);
+      const partial = await page.evaluate(() => {
+        const env = window.__arcadeEnv;
+        return { scan: env.nodes.get('scan').geometry, studio: env.nodes.has('studio-art'),
+          hidden: env.nodes.get('mark-0').scale[0] < .001, error: env.error };
+      });
+      assert.deepEqual(partial, { scan: 'box', studio: true, hidden: true, error: undefined });
+      assert.deepEqual(errors, []);
     }
     await page.close();
   }
@@ -284,6 +316,95 @@ try {
   } finally {
     await largeSeed.close();
   }
+
+  const delphi = await browser.newPage();
+  const delphiErrors = [];
+  delphi.on('pageerror', error => delphiErrors.push(error.message));
+  delphi.on('console', msg => { if (msg.type() === 'error') delphiErrors.push(msg.text()); });
+  const delphiAssets = process.env.DELPHI_TEST_EXPORT_DIR;
+  await delphi.route('**/games/delphi/assets/*.glb', route => {
+    const file = path.basename(new URL(route.request().url()).pathname);
+    return route.fulfill({
+      contentType: 'model/gltf-binary',
+      path: delphiAssets ? path.join(delphiAssets, file) : GLB_FILE,
+    });
+  });
+  await delphi.goto(`http://127.0.0.1:${PORT}/games/delphi/index.html`);
+  await delphi.waitForFunction(() => {
+    const env = window.__arcadeEnv;
+    return env?.assets?.size === 3 && env.light?.map && env.renderer.activeMap === env.light.map;
+  }, null, { timeout: 25000 });
+  const mounted = await delphi.evaluate(() => {
+    const env = window.__arcadeEnv;
+    const marker = env.point('mark-0');
+    const gold = env.scene.parts.find(({ name, material }) => name.startsWith('studio-art/')
+      && material.metallic === 1 && material.map)?.material;
+    const columns = env.scene.parts.filter(({ name, material }) => name.startsWith('studio-art/')
+      && material.map?.image.width === 1024);
+    env.hide('mark-0');
+    return {
+      assets: env.assets.size,
+      placements: env.scene.inspect().assets.map(asset => asset.node).sort(),
+      marker,
+      markerScale: env.nodes.get('mark-0').scale,
+      scanY: env.point('scan')[1],
+      hasPrototype: env.nodes.has('head'),
+      goldAtlases: gold && [gold.map, gold.metallicRoughnessMap, gold.normalMap]
+        .map(({ image, colorSpace }) => [image.width, image.height, colorSpace]),
+      columnAtlases: columns.map(({ material: { map } }) => [map.image.height, map.colorSpace]),
+      studioLighting: env.renderer.activeMap === env.light?.map && {
+        size: [env.light.map.width, env.light.map.height],
+        viewTransform: env.renderer.viewTransform,
+      },
+    };
+  });
+  assert.deepEqual(delphiErrors, []);
+  assert.equal(mounted.assets, 3, 'all three markers share one decoded asset');
+  assert.deepEqual(mounted.placements, ['mark-0', 'mark-1', 'mark-2', 'scan', 'studio-art']);
+  assert.deepEqual(mounted.marker, [-0.5, 2.12, 0.58], 'keep the gameplay anchor');
+  assert.deepEqual(mounted.markerScale, [0.0001, 0.0001, 0.0001], 'markers still hide by recipe ID');
+  assert.notEqual(mounted.scanY, 2.5, 'the authored scan still moves');
+  assert.equal(mounted.hasPrototype, false, 'prototype geometry is not rendered under the GLBs');
+  assert.deepEqual(mounted.studioLighting, { size: [512, 256], viewTransform: 'agx' });
+  if (delphiAssets) {
+    assert.deepEqual(mounted.goldAtlases, [[2048, 2048, 'srgb'], [2048, 2048, 'linear'], [2048, 2048, 'linear']],
+      'gold remains fully metallic and uses baked albedo, roughness and normal atlases');
+    assert.equal(mounted.columnAtlases.length, 10, 'both columns and capitals use the dedicated atlas');
+    assert(mounted.columnAtlases.every(([height, colorSpace]) => height === 1024 && colorSpace === 'srgb'));
+  }
+  await delphi.close();
+  console.log(`Delphi asset loader: plays before downloads finish; ${delphiAssets ? 'test exports' : 'fixture GLBs'} stream in, scan moves, markers remain interactive, and a missing scan GLB keeps only its fallback.`);
+
+  const lightsOnly = await browser.newPage();
+  const lightsOnlyErrors = [];
+  await lightsOnly.addInitScript(() => {
+    const getExtension = WebGL2RenderingContext.prototype.getExtension;
+    WebGL2RenderingContext.prototype.getExtension = function (name) {
+      return name === 'EXT_color_buffer_float' ? null : getExtension.call(this, name);
+    };
+  });
+  lightsOnly.on('pageerror', e => lightsOnlyErrors.push(e.message));
+  lightsOnly.on('console', m => { if (m.type() === 'error') lightsOnlyErrors.push(m.text()); });
+  let requestedHdri = false;
+  lightsOnly.on('request', r => { if (r.url().endsWith('/studio-small-09.json')) requestedHdri = true; });
+  await lightsOnly.route('**/games/delphi/assets/*.glb', route => route.fulfill({
+    contentType: 'model/gltf-binary', path: GLB_FILE,
+  }));
+  await lightsOnly.goto(`http://127.0.0.1:${PORT}/games/delphi/index.html`);
+  const frame = await lightsOnly.waitForFunction(() => {
+    const env = window.__arcadeEnv;
+    return env?.assets.size === 3 && env.light?.areaLights?.length && env.frame;
+  });
+  await lightsOnly.waitForFunction(previous => window.__arcadeEnv.frame >= previous + 2, await frame.jsonValue());
+  await lightsOnly.getByRole('group', { name: 'Scan marks' }).getByRole('button', { name: 'Scan collar mark' }).click();
+  assert.deepEqual(await lightsOnly.evaluate(() => {
+    const { renderer, light, state, error } = window.__arcadeEnv;
+    return { hdr: renderer.hdr, map: light.map, scanned: state.scanned.includes(0), error };
+  }), { hdr: false, map: undefined, scanned: true, error: undefined });
+  assert.equal(requestedHdri, false, 'skip the HDRI download when float color buffers are unavailable');
+  assert.deepEqual(lightsOnlyErrors, []);
+  await lightsOnly.close();
+  console.log('Delphi without EXT_color_buffer_float: all models stream, lights-only rendering continues, and the collar scan works.');
 
   // 3. Verify boot() itself on a fixture page: the host game's own game.js is stubbed out and any
   // authored asset placements are stripped from its scene.json, so per-game loaders never affect this check.
