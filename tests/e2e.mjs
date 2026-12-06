@@ -289,20 +289,30 @@ async function playGame(browser, g) {
   try {
     await page.goto(`${BASE}/games/${g.id}/index.html?auto=1&seed=7`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForFunction(() => window.__arcadeEnv?.frame > 0);
+    if (g.id === 'tile-river' && process.env.E2E_RIVER_CANVAS_BOARD === '1') {
+      await page.evaluate(() => window.tileRiver.setCanvasBoard(true));
+    }
     const env = await page.evaluate(() => {
       const e = window.__arcadeEnv;
       if (!e) return null;
       const c = document.querySelector('#stage');
+      const board = e.id === 'tile-river' && document.querySelector('#tiles[data-canvas-board]');
+      let canvasSizeOk = e.w >= 300 && e.h >= 300;
       let drew = false;
       if (c) {
         const gl = c.getContext('webgl2');
         drew = !!gl && c.width > 100 && !e.error;
+        if (board) {
+          const canvasRect = c.getBoundingClientRect(), boardRect = board.getBoundingClientRect();
+          canvasSizeOk = canvasRect.width > 100 && canvasRect.height > 100
+            && ['x', 'y', 'width', 'height'].every(key => Math.abs(canvasRect[key] - boardRect[key]) <= 1);
+        }
       }
-      return { frames: e.frame, fps: e.fps, w: e.w, h: e.h, attract: e.attract, drew, canvas: !!c };
+      return { frames: e.frame, fps: e.fps, drew, canvas: !!c, canvasSizeOk };
     });
     if (!env) throw new Error('SDK never booted (window.__arcadeEnv missing)');
     result.frames = env.frames; result.fps = Math.round(env.fps); result.drew = !!env.drew;
-    if (!env.canvas || env.w < 300 || env.h < 300) errors.push('canvas missing or too small');
+    if (!env.canvas || !env.canvasSizeOk) errors.push('canvas missing or too small');
     await page.screenshot({ path: path.join(SHOTS, `${String(g.rank).padStart(2, '0')}-${g.id}-start.png`) });
     await page.waitForFunction(id => {
       try {
