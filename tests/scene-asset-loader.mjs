@@ -169,7 +169,7 @@ try {
     await page.close();
   }
 
-  const seed = await browser.newPage({ viewport: { width: 2560, height: 1440 } });
+  const seed = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const springModels = new Set([-1, 0, 1].flatMap(choice =>
     Object.values(manifest.states[`0:${choice}`]).map(({ model }) => model)));
   const missing = manifest.states['0:-1'].gardener.model;
@@ -194,7 +194,7 @@ try {
     await seed.getByRole('button', { name: 'Plant under leaves' }).click();
     const frame = await seed.evaluate(() => window.__arcadeEnv.frame);
     await seed.waitForFunction(n => window.__arcadeEnv.frame > n + 2, frame);
-    assert(await hasModel('planting-leaf-00'), 'the planting choice renders at 2560×1440');
+    assert(await hasModel('planting-leaf-00'), 'the planting choice renders before Summer loads');
     await seed.getByRole('button', { name: 'Next chapter' }).click();
     assert(await seed.evaluate(() => window.__arcadeEnv.nodes.get('primitive-tree').scale[0] === 0.52));
     await seed.getByRole('button', { name: 'Water the tree' }).click();
@@ -209,6 +209,32 @@ try {
     await seed.close();
   }
   console.log('The Seed: 404 and invalid/missing manifests fall back, Spring loads first, and delayed Summer models preserve the chosen state.');
+
+  const largeSeed = await browser.newPage({ viewport: { width: 2560, height: 1440 } });
+  try {
+    await largeSeed.goto(seedUrl);
+    await largeSeed.locator('#loading').waitFor({ state: 'hidden' });
+    // Use the real button handler without waiting on pointer dispatch from the software compositor.
+    const frame = await largeSeed.getByRole('button', { name: 'Plant under leaves', exact: true }).evaluate(button => {
+      const { renderer, frame } = window.__arcadeEnv;
+      // Undo any slow-frame downscaling before testing the high-resolution swap.
+      renderer.pixelRatio = Math.min(window.devicePixelRatio, 1.5);
+      renderer.resize();
+      button.click();
+      return frame;
+    });
+    await largeSeed.waitForFunction(n => window.__arcadeEnv.error || window.__arcadeEnv.frame > n + 2, frame);
+    const { error, mounted } = await largeSeed.evaluate(() => ({
+      error: window.__arcadeEnv.error,
+      mounted: window.__arcadeEnv.scene.inspect().assets
+        .some(({ node, parts }) => node === 'planting-leaf-00' && parts > 0)
+    }));
+    assert.equal(error, undefined);
+    assert(mounted, 'the planting choice renders at 2560×1440');
+    console.log('The Seed: Plant under leaves mounts its models and continues rendering at 2560×1440.');
+  } finally {
+    await largeSeed.close();
+  }
 
   // 3. Verify boot() itself on a fixture page: the host game's own game.js is stubbed out and any
   // authored asset placements are stripped from its scene.json, so per-game loaders never affect this check.
