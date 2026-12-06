@@ -1,0 +1,206 @@
+{
+  "barrel_ring_aluminum": {
+    "file": "barrel_ring_aluminum.glb",
+    "id": "68ba9ee66ee52a7b75567cf10792b87838a3f80f259fcad1d99dcb7bef5015cd",
+    "bytes": 71468,
+    "bounds": {
+      "min": [
+        -1.02,
+        -0.105,
+        -1.02
+      ],
+      "max": [
+        1.02,
+        0.105,
+        1.02
+      ]
+    }
+  },
+  "barrel_ring_brass": {
+    "file": "barrel_ring_brass.glb",
+    "id": "277ec4abff5f9c77b0f9878bedeeaad47a9f430b14e09b582feaf6c30b5396ea",
+    "bytes": 67152,
+    "bounds": {
+      "min": [
+        -1.045,
+        -0.092,
+        -1.045
+      ],
+      "max": [
+        1.045,
+        0.092,
+        1.045
+      ]
+    }
+  },
+  "focus_grip_ring": {
+    "file": "focus_grip_ring.glb",
+    "id": "f549aefcefa3400803de146ce92254cbf0d3e6520ac47e6453720e878380179e",
+    "bytes": 466192,
+    "bounds": {
+      "min": [
+        -1.0569,
+        -0.35,
+        -1.0569
+      ],
+      "max": [
+        1.0569,
+        0.35,
+        1.0569
+      ]
+    }
+  },
+  "optical_element_meniscus": {
+    "file": "optical_element_meniscus.glb",
+    "id": "6ddfcf562580240b40d9748770af4cb2f01c9193dd469ad4fd0c375d2baaec28",
+    "bytes": 431120,
+    "bounds": {
+      "min": [
+        -0.78,
+        -0.1644,
+        -0.78
+      ],
+      "max": [
+        0.78,
+        0.1644,
+        0.78
+      ]
+    }
+  },
+  "optical_element_biconvex": {
+    "file": "optical_element_biconvex.glb",
+    "id": "38dfd74f6e171d08ab6ec61c406e4c33e3223883a158d628857a1904f62bf25f",
+    "bytes": 427024,
+    "bounds": {
+      "min": [
+        -0.74,
+        -0.197,
+        -0.74
+      ],
+      "max": [
+        0.74,
+        0.197,
+        0.74
+      ]
+    }
+  },
+  "optical_element_biconcave": {
+    "file": "optical_element_biconcave.glb",
+    "id": "1a8688d87468899593d01c0118e1f676cea9642a26f79f77f8731c065b540c18",
+    "bytes": 435216,
+    "bounds": {
+      "min": [
+        -0.72,
+        -0.1313,
+        -0.72
+      ],
+      "max": [
+        0.72,
+        0.1313,
+        0.72
+      ]
+    }
+  },
+  "iris_blade": {
+    "file": "iris_blade.glb",
+    "id": "3ff2f3612c0f322b17ea41c5f1fc5a53e1b0616e218b9a3074f6cf989f04d010",
+    "bytes": 133632,
+    "bounds": {
+      "min": [
+        -0.0332,
+        -0.6,
+        -0.23
+      ],
+      "max": [
+        0.0332,
+        0.2,
+        0.23
+      ]
+    }
+  },
+  "sensor_detector": {
+    "file": "sensor_detector.glb",
+    "id": "e3d79f426553110104dcc1fface7aad34919479ca19283f1bd2641ebeaae03ad",
+    "bytes": 147436,
+    "bounds": {
+      "min": [
+        -0.41,
+        -0.076,
+        -0.41
+      ],
+      "max": [
+        0.41,
+        0.017,
+        0.41
+      ]
+    }
+  },
+  "optical_ray_segment": {
+    "file": "optical_ray_segment.glb",
+    "id": "31b82e7a9c1bf7bf0681b263f025890fd386f04279ef1aa3d71c33faf198072e",
+    "bytes": 3372,
+    "bounds": {
+      "min": [
+        -0.515,
+        -2.9,
+        -2.9
+      ],
+      "max": [
+        0.515,
+        2.9,
+        2.9
+      ]
+    }
+  },
+  "lens_nameplate": {
+    "file": "lens_nameplate.glb",
+    "id": "2dbbc592678ca01362b3784b8fc8ebbd0a652c48b427f3d1da595f4be7377204",
+    "bytes": 79400,
+    "bounds": {
+      "min": [
+        -0.79,
+        0.0,
+        -0.18
+      ],
+      "max": [
+        0.79,
+        0.048,
+        0.18
+      ]
+    }
+  },
+  "optical_bench_floor": {
+    "file": "optical_bench_floor.glb",
+    "id": "c710da6ef0be8602f80ea3bd0f7b0d355a2ec1badd44038168f45bd1e32db787",
+    "bytes": 1066636,
+    "bounds": {
+      "min": [
+        -7.0,
+        -0.24,
+        -7.0
+      ],
+      "max": [
+        7.0,
+        0.004,
+        7.0
+      ]
+    }
+  },
+  "studio_backdrop": {
+    "file": "studio_backdrop.glb",
+    "id": "477045356600536c47ce80785d084aacd5fc0583d877824b671619c98e6cd9c0",
+    "bytes": 178264,
+    "bounds": {
+      "min": [
+        -20.0,
+        -0.28,
+        -0.28
+      ],
+      "max": [
+        20.0,
+        20.0,
+        3.6
+      ]
+    }
+  }
+}

@@ -123,6 +123,42 @@ try {
     assert.deepEqual(errors, [], `${id}: unexpected errors`);
     assert(info.frame > 0, `${id}: expected rendered frames`);
     assert.equal(info.error, null, `${id}: unexpected runtime error`);
+    if (id === 'the-seed') {
+      const current = () => page.evaluate(() => window.__arcadeEnv.scene.inspect().assets
+        .filter(({ parts }) => parts > 0)
+        .map(({ node, assetId }) => [node, assetId]));
+      const spring = new Map(await current());
+      assert(spring.has('gardener') && spring.has('grass') && spring.has('seed'));
+      assert(!spring.has('tree'), 'the unplanted seed must not show a tree');
+      assert(spring.has('sea') && ![...spring.keys()].some(id => id.startsWith('shoal-')));
+      const water = await page.evaluate(id => {
+        const { parts } = window.__arcadeEnv.assets.get(`${id}:0`);
+        return parts.some(({ material }) => material.normalMap && material.emissiveMap && material.emission > 0);
+      }, spring.get('sea'));
+      assert(water, 'the water must keep its baked ripple normals and shadow-softening emissive map');
+      const { skyTop, skyBottom } = await page.evaluate(() => window.__arcadeEnv.scene.environment);
+      assert(skyTop[2] > 5 * skyTop[0] && skyBottom[0] > skyTop[0],
+        'the in-game sky uses a deeper blue above a light horizon');
+      await page.goto(`http://127.0.0.1:${PORT}/games/the-seed/index.html?t=36`);
+      await page.waitForFunction(() => window.__arcadeEnv?.frame > 0, null, { timeout: 25000 });
+      const winter = new Map(await current());
+      assert.equal(winter.get('gardener'), spring.get('gardener'), 'the gardener mesh is reused');
+      assert.equal(winter.get('sea'), spring.get('sea'), 'the water mesh is reused');
+      assert.notEqual(winter.get('grass'), spring.get('grass'), 'winter has a different cover');
+      assert(winter.has('tree') && winter.has('snow-00') && !winter.has('seed'));
+      const snow = await page.evaluate(() => {
+        const { nodes, assets } = window.__arcadeEnv;
+        const { asset, scale, rotation } = nodes.get('snow-00');
+        const { material, castShadow } = assets.get(`${asset.id}:0`).parts[0];
+        return { material, castShadow, scale, rotation };
+      });
+      assert.equal(snow.material.tag, 'unlit');
+      assert.deepEqual(snow.material.color, [1, 1, 1]);
+      assert(!snow.material.map && !snow.material.normalMap && snow.castShadow === false);
+      assert(snow.scale.every(axis => axis > 1) && Math.abs(snow.rotation[0]) > 0.3,
+        'the crystal is enlarged and its face is tilted toward the camera');
+      assert.deepEqual(errors, [], 'the-seed: chapter states must render without errors');
+    }
     if (id === 'delphi') {
       assert(info.originalDelphi, 'render fallback before any asset response');
       await page.getByRole('group', { name: 'Scan marks' }).getByRole('button', { name: 'Scan collar mark' }).click();
@@ -140,6 +176,179 @@ try {
       assert.deepEqual(errors, []);
     }
     await page.close();
+  }
+
+  const seedUrl = `http://127.0.0.1:${PORT}/games/the-seed/index.html`;
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'games/the-seed/models/manifest.json'), 'utf8'));
+  for (const problem of ['missing state', 'unknown model', 'missing manifest']) {
+    const page = await browser.newPage();
+    await page.route('**/the-seed/models/manifest.json', route => {
+      if (problem === 'missing manifest') return route.fulfill({ status: 404 });
+      const bad = structuredClone(manifest);
+      if (problem === 'missing state') delete bad.states['3:1'];
+      else bad.states['3:1'].grass.model = 'unknown';
+      return route.fulfill({ json: bad });
+    });
+    await page.goto(seedUrl);
+    await page.waitForFunction(() => window.__arcadeEnv?.frame > 2);
+    await page.getByRole('button', { name: 'Plant under leaves' }).click();
+    await page.getByRole('button', { name: 'Next chapter' }).click();
+    assert(await page.evaluate(() => {
+      const { scene, nodes, state, error } = window.__arcadeEnv;
+      return !error && state.bookmark.chapter === 1 && !scene.inspect().assets
+        && nodes.get('primitive-grass').scale[0] > 1 && nodes.get('primitive-tree').scale[0] > 0.5;
+    }), problem);
+    await page.close();
+  }
+
+  const seed = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const springModels = new Set([-1, 0, 1].flatMap(choice =>
+    Object.values(manifest.states[`0:${choice}`]).map(({ model }) => model)));
+  const missing = manifest.states['0:-1'].gardener.model;
+  const requestedBeforeBoot = new Set();
+  let releaseBackground;
+  const backgroundGate = new Promise(resolve => { releaseBackground = resolve; });
+  await seed.route('**/the-seed/models/*.glb', async route => {
+    const model = new URL(route.request().url()).pathname.split('/').pop().slice(0, -4);
+    if (await seed.locator('#loading').isVisible()) requestedBeforeBoot.add(model);
+    if (model === missing) return route.fulfill({ status: 404 });
+    if (!springModels.has(model)) await backgroundGate;
+    return route.continue();
+  });
+  try {
+    await seed.goto(seedUrl);
+    await seed.locator('#loading').waitFor({ state: 'hidden' });
+    assert.deepEqual(requestedBeforeBoot, springModels);
+    const hasModel = name => seed.evaluate(id => window.__arcadeEnv.scene.inspect().assets
+      .some(asset => asset.node === id && asset.parts > 0), name);
+    assert(!(await hasModel('gardener')) && await hasModel('grass'), 'only the 404 model falls back');
+    assert(await seed.evaluate(() => window.__arcadeEnv.nodes.get('primitive-gardener').scale[0] === 1));
+    await seed.getByRole('button', { name: 'Plant under leaves' }).click();
+    const frame = await seed.evaluate(() => window.__arcadeEnv.frame);
+    await seed.waitForFunction(n => window.__arcadeEnv.frame > n + 2, frame);
+    assert(await hasModel('planting-leaf-00'), 'the planting choice renders before Summer loads');
+    await seed.getByRole('button', { name: 'Next chapter' }).click();
+    assert(await seed.evaluate(() => window.__arcadeEnv.nodes.get('primitive-tree').scale[0] === 0.52));
+    await seed.getByRole('button', { name: 'Water the tree' }).click();
+    releaseBackground();
+    await seed.waitForFunction(() => window.__arcadeEnv.scene.inspect().assets
+      .some(({ node, parts }) => node === 'tree' && parts > 0));
+    assert.deepEqual(await seed.evaluate(() => window.__arcadeEnv.state.bookmark),
+      { chapter: 1, choice: 0, cleared: false });
+    assert.equal(await seed.evaluate(() => window.__arcadeEnv.error), undefined);
+  } finally {
+    releaseBackground();
+    await seed.close();
+  }
+  console.log('The Seed: 404 and invalid/missing manifests fall back, Spring loads first, and delayed Summer models preserve the chosen state.');
+
+  const failedSeed = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  try {
+    await failedSeed.route(`**/the-seed/models/${missing}.glb`, route => route.fulfill({
+      contentType: 'model/gltf-binary', body: Buffer.from('glTF')
+    }));
+    await failedSeed.goto(seedUrl);
+    await failedSeed.waitForFunction(() => window.__arcadeEnv?.frame > 2);
+    assert(await failedSeed.evaluate(() => {
+      const { scene, nodes } = window.__arcadeEnv;
+      return nodes.get('primitive-gardener').scale[0] === 1
+        && !scene.inspect().assets.some(({ node, parts }) => node === 'gardener' && parts > 0);
+    }), 'the corrupt GLB leaves the gardener procedural');
+
+    const turf = manifest.files[manifest.states['0:1'].grass.model];
+    await failedSeed.evaluate(id => {
+      const { assets, renderer, scene } = window.__arcadeEnv;
+      if (!assets.has(`${id}:0`)) throw Error('Mount test requires a decoded turf model');
+      const replaceParts = renderer.replaceParts.bind(renderer);
+      window.seedMountThrows = 0;
+      renderer.replaceParts = parts => {
+        const result = replaceParts(parts);
+        if (scene.inspect().assets.some(asset => asset.node === 'grass' && asset.assetId === id)) {
+          window.seedMountThrows++;
+          throw Error('Injected failure after renderer part replacement');
+        }
+        return result;
+      };
+    }, turf);
+    await failedSeed.getByRole('button', { name: 'Plant under leaves' }).click();
+    const frame = await failedSeed.evaluate(() => window.__arcadeEnv.frame);
+    await failedSeed.waitForFunction(n => window.__arcadeEnv.error || window.__arcadeEnv.frame > n + 2, frame);
+    const result = await failedSeed.evaluate(() => {
+      const { scene, nodes, error } = window.__arcadeEnv;
+      const mounted = new Set(scene.inspect().assets.filter(({ parts }) => parts > 0).map(({ node }) => node));
+      return {
+        throws: window.seedMountThrows,
+        error,
+        proceduralTurf: !mounted.has('grass') && nodes.get('primitive-grass').scale[0] > 1,
+        healthyModels: mounted.has('tree') && mounted.has('planting-leaf-00') && mounted.has('island')
+      };
+    });
+    assert(result.throws > 0, 'the renderer must attempt to mount the decoded model');
+    assert.equal(result.error, undefined);
+    assert(result.proceduralTurf && result.healthyModels, 'only the model that failed to mount falls back');
+    console.log('The Seed: corrupt GLB and decoded-model mount failures stay procedural; healthy models mount and frames continue.');
+  } finally {
+    await failedSeed.close();
+  }
+
+  const largeSeed = await browser.newPage({ viewport: { width: 2560, height: 1440 } });
+  try {
+    await largeSeed.goto(seedUrl);
+    await largeSeed.locator('#loading').waitFor({ state: 'hidden' });
+    // Use the real button handler without waiting on pointer dispatch from the software compositor.
+    const pickAtFullResolution = name => largeSeed.getByRole('button', { name, exact: true }).evaluate(button => {
+      const { renderer, frame } = window.__arcadeEnv;
+      // Undo any slow-frame downscaling before testing the high-resolution swap.
+      renderer.pixelRatio = Math.min(window.devicePixelRatio, 1.5);
+      renderer.resize();
+      button.click();
+      return frame;
+    });
+    const frame = await pickAtFullResolution('Plant under leaves');
+    await largeSeed.waitForFunction(n => window.__arcadeEnv.error || window.__arcadeEnv.frame > n + 2, frame);
+    const { error, mounted } = await largeSeed.evaluate(() => ({
+      error: window.__arcadeEnv.error,
+      mounted: window.__arcadeEnv.scene.inspect().assets
+        .some(({ node, parts }) => node === 'planting-leaf-00' && parts > 0)
+    }));
+    assert.equal(error, undefined);
+    assert(mounted, 'the planting choice renders at 2560×1440');
+    console.log('The Seed: Plant under leaves mounts its models and continues rendering at 2560×1440.');
+
+    // Keep background decoding separate from the full-resolution renderer check.
+    await largeSeed.setViewportSize({ width: 960, height: 540 });
+    const restarted = largeSeed.waitForEvent('load');
+    await largeSeed.getByRole('button', { name: 'Start over', exact: true }).evaluate(button => button.click());
+    await restarted;
+    await largeSeed.locator('#loading').waitFor({ state: 'hidden' });
+    await largeSeed.waitForFunction(() => {
+      const { assets } = window.__arcadeEnv;
+      return Object.values(assets.seedPlacements.states['1:-1']).every(({ asset }) => assets.has(`${asset.id}:0`));
+    });
+    await largeSeed.setViewportSize({ width: 2560, height: 1440 });
+    await pickAtFullResolution('Plant the seed');
+    const summerFrame = await pickAtFullResolution('Next chapter');
+    await largeSeed.waitForFunction(n => window.__arcadeEnv.error || window.__arcadeEnv.frame > n + 2, summerFrame);
+    const checkSummer = async () => {
+      const summer = await largeSeed.evaluate(() => {
+        const { assets, error, scene, state } = window.__arcadeEnv;
+        const id = assets.seedPlacements.states['1:-1'].grass.asset.id;
+        return {
+          error,
+          bookmark: state.bookmark,
+          turfMounted: scene.inspect().assets.some(({ node, assetId, parts }) => node === 'grass' && assetId === id && parts > 0)
+        };
+      });
+      assert.deepEqual(summer, { error: undefined, bookmark: { chapter: 1, choice: null, cleared: false }, turfMounted: true });
+    };
+    await checkSummer();
+    await largeSeed.reload();
+    await largeSeed.locator('#loading').waitFor({ state: 'hidden' });
+    await largeSeed.waitForFunction(() => window.__arcadeEnv.error || window.__arcadeEnv.frame > 2);
+    await checkSummer();
+    console.log('The Seed: Summer entry and untouched Summer bookmark restore mount their models and render at 2560×1440.');
+  } finally {
+    await largeSeed.close();
   }
 
   const delphi = await browser.newPage();
@@ -335,7 +544,7 @@ try {
   assert.equal(result.disposedAfter2, 2);
   assert.match(result.invalidError || '', /^TypeError:/);
 
-  console.log('Scene asset loader tests passed: .glb MIME, 3 existing games unchanged, GLB decode/mount/transform/dispose via boot() callback & options.');
+  console.log('Scene asset loader tests passed: .glb MIME, 3 games including The Seed spring and winter, GLB decode/mount/transform/dispose via boot() callback & options.');
 } catch (err) {
   console.error(err, stderr);
   process.exitCode = 1;

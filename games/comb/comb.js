@@ -1,4 +1,5 @@
-import { clamp } from '../shared/scene-runtime.js';
+import { clamp, quat } from '../shared/scene-runtime.js';
+import { hasCombThread, updateCombCaustic } from './asset-loader.js';
 import { aimPour, CLEAN_LIMIT, inMouth, landing, LIMIT, newPour, RECIPES, recipeRecord, STEP, tickPour } from './pour.js';
 
 const byId = id => document.getElementById(id);
@@ -216,18 +217,35 @@ export function comb(e) {
     const fill = inspecting ? 1 : s.fill;
     const x = inspecting ? 0 : s.aim;
     const height = fill * 1.52;
+    updateCombCaustic(e, fill);
     e.set('fill', { translation: [0, 0.23 + height / 2, 0], scale: [0.80, Math.max(0.001, height), 0.80] });
     e.set('dipper', { translation: [x + 0.3, 4.05, 0] });
     for (let i = 0; i < 5; i++) e.set('dipper-ring-' + i, { translation: [x, 3.7 + i * 0.1, 0] });
     const pouring = s.pouring && !inspecting;
     const bottom = centered ? 0.23 + height : 0.14;
     const top = 3.7;
+    const meshThread = hasCombThread(e);
+    const step = (top - bottom) / 15;
+    const threadX = t => s.streamX + (x - s.streamX) * t * t
+      + (motion.matches ? 0 : Math.sin(e.t * 8 - 2 * t) * Math.sin(Math.PI * t) * 0.013);
     for (let i = 0; i < 16; i++) {
       const t = i / 15;
       const node = 'thread-' + i;
-      if (pouring) {
+      if (pouring && meshThread && i < 15) {
+        const from = threadX(t), to = threadX(t + 1 / 15);
+        const dx = to - from;
+        const taper = 0.94 + 0.16 * t;
+        e.set(node, {
+          translation: [(from + to) / 2, bottom + (i + 0.5) * step, 0],
+          rotation: quat([0, 0, 1], -Math.atan2(dx, step)),
+          scale: [0.05 * taper, Math.hypot(dx, step), 0.05 * taper],
+        });
+      } else if (pouring && !meshThread) {
         const ripple = motion.matches ? 0 : Math.sin(e.t * 8 - i * 0.7) * 0.022;
-        e.set(node, { translation: [s.streamX + (x - s.streamX) * t * t + ripple, bottom + (top - bottom) * t, 0] });
+        e.set(node, {
+          translation: [s.streamX + (x - s.streamX) * t * t + ripple, bottom + (top - bottom) * t, 0],
+          rotation: e.base.get(node).rotation,
+        });
         e.scale(node, [1.15, (top - bottom) / 1.6, 1.15]);
       } else {
         e.hide(node);
