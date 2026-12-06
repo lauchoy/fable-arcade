@@ -111,7 +111,7 @@ def mesh_templates(scene, parts):
     return source, templates
 
 
-def bake(scene, objects, bust):
+def bake(scene, objects, pale_marble_parts):
     select(objects)
     for obj in objects:
         layer = obj.data.uv_layers.new(name=ATLAS, do_init=False)
@@ -122,15 +122,15 @@ def bake(scene, objects, bust):
     bpy.ops.uv.smart_project(island_margin=.012)
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    bust_marble = {}
-    for obj in bust:
+    pale_marble = {}
+    for obj in pale_marble_parts:
         for i, mat in enumerate(obj.data.materials):
             if mat["Delphi scene material id"] == "marble":
-                if mat not in bust_marble:
-                    bust_marble[mat] = mat.copy()
-                obj.data.materials[i] = bust_marble[mat]
+                if mat not in pale_marble:
+                    pale_marble[mat] = mat.copy()
+                obj.data.materials[i] = pale_marble[mat]
     source = {mat for obj in objects for mat in obj.data.materials}
-    clean_marble = set(bust_marble.values())
+    clean_marble = set(pale_marble.values())
     # Use the near-surface finish for view-driven controls that cannot survive baking.
     for material in source:
         tree = material.node_tree
@@ -243,7 +243,7 @@ def scan_wafer(scene, geometry):
             x = 2.3*((col+.5)/width-.5)
             px, py = abs(x)-1.04, abs(y)-.64
             inset = .095-math.hypot(max(px,0),max(py,0))-min(max(px,py),0)
-            fade = smooth(0, .10, inset)
+            fade = smooth(0, .10, inset)*(1-smooth(.80, 1.12, abs(x)))
             pulse = .86+.09*math.cos(14*x+4*y)+.05*math.sin(29*x)
             alpha = fade*(.20+.20*raster*pulse+.30*glow+.26*core)
             pixels.extend((.19+.46*core, .76+.20*core, .93+.06*core, alpha))
@@ -265,6 +265,36 @@ def scan_wafer(scene, geometry):
     tree.links.new(mix.outputs[0], tree.nodes.get("Material Output").inputs["Surface"])
     mesh.materials.append(mat)
     return obj
+
+
+def scan_marker(scene, objects):
+    materials = {mat for obj in objects for mat in obj.data.materials}
+    for mat in materials:
+        shader = mat.node_tree.nodes.get("Principled BSDF")
+        strength = shader.inputs["Emission Strength"]
+        if strength.default_value > 1:
+            strength.default_value *= 1.18
+
+    segments = 24
+    vertices = [(radius*math.cos(angle), .004, radius*math.sin(angle))
+                for radius in (.034, .052)
+                for angle in (i*math.tau/segments for i in range(segments))]
+    faces = [(i, (i+1)%segments, (i+1)%segments+segments, i+segments)
+             for i in range(segments)]
+    mesh = bpy.data.meshes.new("Marker outline")
+    mesh.from_pydata(vertices, [], faces)
+    obj = bpy.data.objects.new("Marker outline", mesh)
+    scene.collection.objects.link(obj)
+
+    mat = bpy.data.materials.new("Amber · dark outline")
+    mat.use_nodes = True
+    tree = mat.node_tree
+    tree.nodes.remove(tree.nodes.get("Principled BSDF"))
+    color = tree.nodes.new("ShaderNodeRGB")
+    color.outputs[0].default_value = (.035, .018, .010, 1)
+    tree.links.new(color.outputs[0], tree.nodes.get("Material Output").inputs["Surface"])
+    mesh.materials.append(mat)
+    return [*objects, obj]
 
 
 def export_environment(path, scene, world):
@@ -327,7 +357,8 @@ def main():
     source, templates = mesh_templates(scene, parts)
     static = list(layout(recipe))
     surfaces = [obj for key in dict.fromkeys(key for key, _, _ in static) for obj in templates[key]]
-    materials = pbr_materials(bake(scene, surfaces, templates["bust"]))
+    pale_marble_parts = [obj for key in ("bust", "column", "capital") for obj in templates[key]]
+    materials = pbr_materials(bake(scene, surfaces, pale_marble_parts))
     for obj in surfaces:
         for i, material in enumerate(obj.data.materials):
             key = "inlay" if material.get("Delphi kit variant") == "Polished ivory inlay" else (
@@ -358,7 +389,9 @@ def main():
     assert len(scan["images"]) == 1 and material.get("alphaMode") == "BLEND" and material["doubleSided"]
     assert "KHR_materials_unlit" in material["extensions"]
     assert len(scan["meshes"]) == 1 and scan["accessors"][scan["meshes"][0]["primitives"][0]["indices"]]["count"] == 6
-    export_objects(output / "marker.glb", templates["scan-marker"])
+    marker = export_objects(output / "marker.glb", scan_marker(scene, templates["scan-marker"]))
+    outline = next(mat for mat in marker["materials"] if mat["name"] == "Amber · dark outline")
+    assert "KHR_materials_unlit" in outline["extensions"]
     export_environment(output / "studio-small-09.json", scene, world)
     bpy.data.collections.remove(source)
 
