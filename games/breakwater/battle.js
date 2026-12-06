@@ -1,7 +1,7 @@
 import { clamp, mix, quat } from '../shared/scene-runtime.js';
 import { moveCircle, segmentBox } from '../shared/worlds.js';
 import {
-  LOCKER, MAGAZINE, POINTS, SMOKE_SECONDS, SQUAD_SECONDS, VEHICLE,
+  LOCKER, MAGAZINE, POINTS, SMOKE_SECONDS, SQUAD_SECONDS, VEHICLE, VEHICLE_LENGTH, VEHICLE_WRECK,
   advanceCapture, deploySmoke, enterPoint, flatDistance, guardsLeft, ringOf, toggleLauncher,
 } from './operation.js';
 
@@ -11,7 +11,7 @@ const boxAt = (p, size) => ({
   min: p.map((v, i) => v - size[i] / 2),
   max: p.map((v, i) => v + size[i] / 2),
 });
-const CAR_BOX = boxAt([VEHICLE[0], 1, VEHICLE[2]], [2.5, 2.15, 3.5]);
+const CAR_BOX = boxAt([VEHICLE[0], 1, VEHICLE[2]], [2.5, 2.15, VEHICLE_LENGTH]);
 const CRATE = { translation: [LOCKER[0], 0.85, LOCKER[2]], scale: [1.25, 1.7, 1] };
 const TOWER = [0, 2.3, -29.25];
 const aimVector = s => [
@@ -45,6 +45,11 @@ export function battle(e, presentation, start, lifecycle) {
   let reloading;
   const touch = matchMedia('(any-pointer: coarse)');
   let engagedAt;
+  for (const [i, point] of POINTS.entries()) {
+    const id = 'zone-' + i;
+    const [x, y] = e.point(id);
+    e.set(id, { translation: [x, y, point.ring] });
+  }
   function arrive(area, low = false) {
     enterPoint(s, area, low);
     towerNext = 5.2;
@@ -245,7 +250,7 @@ export function battle(e, presentation, start, lifecycle) {
       }
     }
     if (!presentation.reduced.matches) e.set('aircraft', { translation: [-25 + e.t * 3 % 50, 12, -16] });
-    e.set('vehicle', { translation: s.vehicleHp ? VEHICLE : [3, 0, -18.4], rotation: quat([0, 0, 1], s.vehicleHp ? 0 : 0.26) });
+    e.set('vehicle', { translation: s.vehicleHp ? VEHICLE : VEHICLE_WRECK, rotation: quat([0, 0, 1], s.vehicleHp ? 0 : 0.26) });
     const fog = s.smoke ? clamp((SMOKE_SECONDS - s.smoke) * 4, 0.01, 1) * clamp(s.smoke, 0.01, 1) : 0.001;
     e.set('smoke', { translation: [0, 1.3, -29.25], scale: [fog * 2.9, fog * 0.7, fog * 0.4] });
     const eye = eyeOf(s, crouch ? 0.8 : 1.25);

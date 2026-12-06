@@ -1,10 +1,13 @@
 export const POINTS = [
   { letter: 'A', name: 'Market Square', start: 3, ring: -4.5, debrief: 'Cleared the market and held the first rally ring.' },
-  { letter: 'B', name: 'Tram Bridge', start: -7.7, ring: -15.5, debrief: 'Disabled the armoured car and opened the bridge.' },
+  { letter: 'B', name: 'Tram Bridge', start: -7.7, ring: -13.75, debrief: 'Disabled the armoured car and opened the bridge.' },
   { letter: 'C', name: 'Tower Yard', start: -19, ring: -26.5, debrief: 'Screened the crossing and brought the squad into the yard.' },
 ];
 export const LOCKER = [-1.8, 0, -12];
 export const VEHICLE = [0, 0, -18];
+export const VEHICLE_WRECK = [3, 0, -18.4];
+export const VEHICLE_LENGTH = 3.5;
+export const RING_RADIUS = 1.5;
 export const SMOKE_SECONDS = 8;
 export const HOLD_SECONDS = 1.5;
 export const SQUAD_SECONDS = 2.2;
@@ -51,7 +54,7 @@ export function enterPoint(s, area, low = false) {
 
 export const flatDistance = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 export const ringOf = s => [0, 0, POINTS[s.area].ring];
-export const insideRing = s => flatDistance(s.player, ringOf(s)) <= 1.5;
+export const insideRing = s => flatDistance(s.player, ringOf(s)) <= RING_RADIUS;
 export const guardsLeft = s => s.enemies.filter(enemy => enemy.area === s.area && enemy.hp > 0).length;
 
 export function launcherBlock(s) {

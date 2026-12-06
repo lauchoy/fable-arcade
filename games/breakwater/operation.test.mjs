@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
-  HOLD_SECONDS, LOCKER, MAGAZINE, SMOKE_SECONDS, SQUAD_SECONDS, advanceCapture, checkpoint, decodeCheckpoint,
+  HOLD_SECONDS, LOCKER, MAGAZINE, RING_RADIUS, SMOKE_SECONDS, SQUAD_SECONDS, VEHICLE, VEHICLE_LENGTH, VEHICLE_WRECK,
+  advanceCapture, checkpoint, decodeCheckpoint,
   deploySmoke, enterPoint, namedStart, ringOf, toggleLauncher,
 } from './operation.js';
 
@@ -20,6 +21,8 @@ assert.equal(advanceCapture(state, HOLD_SECONDS), false);
 assert.equal(state.capture, 0, 'leaving the ring interrupts the hold');
 
 enterPoint(state, 1, true);
+assert.ok(Math.max(VEHICLE[2], VEHICLE_WRECK[2]) + VEHICLE_LENGTH / 2 < ringOf(state)[2] - RING_RADIUS,
+  'both vehicle poses leave the bridge capture ring clear');
 assert.equal(state.health, 18);
 assert.equal(state.ammo, 1);
 assert.match(toggleLauncher(state), /marked launcher crate/);
