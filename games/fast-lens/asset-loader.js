@@ -64,7 +64,10 @@ export async function loadFastLensAssets(recipe) {
       const r = radius / half(model.bounds, 0);
       place(node, model, { rotation, scale: [r, thickness / half(model.bounds, 1), r] });
     } else if (id.startsWith('blade-')) {
-      place(node, models.iris_blade, { scale: [1, 1, 1] });
+      // Scale local Y by 0.42 (min Y -0.252, max Y +0.084) so the inner edge tracks optics.js
+      // apertureRadius (~0.19m at aperture=0.80, ~0.25m at 0.67) without crossing the center ray
+      // or protruding past the barrel wall (outer edge <= 0.84m at aperture=0.10).
+      place(node, models.iris_blade, { scale: [1, 0.42, 0.85] });
     } else if (id === 'detector') {
       const s = node.scale[1] / (2 * half(models.sensor_detector.bounds, 0));
       place(node, models.sensor_detector, { rotation: FACE_FRONT, scale: [s, s, s] });
