@@ -130,6 +130,17 @@ try {
       assert.equal(winter.get('sea'), spring.get('sea'), 'the water mesh is reused');
       assert.notEqual(winter.get('grass'), spring.get('grass'), 'winter has a different cover');
       assert(winter.has('tree') && winter.has('snow-00') && !winter.has('seed'));
+      const snow = await page.evaluate(() => {
+        const { nodes, assets } = window.__arcadeEnv;
+        const { asset, scale, rotation } = nodes.get('snow-00');
+        const { material, castShadow } = assets.get(`${asset.id}:0`).parts[0];
+        return { material, castShadow, scale, rotation };
+      });
+      assert.equal(snow.material.tag, 'unlit');
+      assert.deepEqual(snow.material.color, [1, 1, 1]);
+      assert(!snow.material.map && !snow.material.normalMap && snow.castShadow === false);
+      assert(snow.scale.every(axis => axis > 1) && Math.abs(snow.rotation[0]) > 0.3,
+        'the crystal is enlarged and its face is tilted toward the camera');
       assert.deepEqual(errors, [], 'the-seed: chapter states must render without errors');
     }
     await page.close();
