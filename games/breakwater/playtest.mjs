@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { CHECKPOINT_KEY, checkpoint } from './operation.js';
+import { CHECKPOINT_KEY, POINTS, RING_RADIUS, checkpoint, insideRing } from './operation.js';
 
 const WAIT = { timeout: 25000 };
 const wait = (page, predicate, arg) => page.waitForFunction(predicate, arg, WAIT);
@@ -214,7 +214,7 @@ function drive(page, touch) {
   };
 }
 
-async function clearGuards(page, input) {
+async function clearGuards(page, input, { resetAim = true } = {}) {
   const { enemies, player, area } = await read(page);
   for (const guard of enemies.filter(n => n.area === area && n.hp > 0)) {
     const dx = guard.origin[0] - player[0], dz = guard.origin[2] - player[2];
@@ -223,7 +223,17 @@ async function clearGuards(page, input) {
     await input.fire();
     assert.equal((await read(page)).enemies[guard.id].hp, 0);
   }
-  await input.aim(0, 0);
+  if (resetAim) await input.aim(0, 0);
+}
+
+async function clearAndCapture(page, input, area) {
+  await clearGuards(page, input, { resetAim: false });
+  const state = await read(page);
+  if (state.area === area && !insideRing(state)) {
+    await input.aim(0, 0);
+    await input.forward(POINTS[area].ring);
+  }
+  await wait(page, area => window.__game.state.area === area + 1, area);
 }
 
 export async function playBreakwater(browser, base, shots, record = false) {
@@ -266,9 +276,7 @@ export async function playBreakwater(browser, base, shots, record = false) {
       await wait(page, () => document.querySelector('#event').textContent.includes('reserved for C'));
       step = 'market';
       await input.forward(-1.9);
-      await clearGuards(page, input);
-      await input.forward(-3.4);
-      await wait(page, () => window.__game.state.area === 1);
+      await clearAndCapture(page, input, 0);
       if (record) await shot('point-b');
       if (!mobile) {
         step = 'resume';
@@ -307,10 +315,12 @@ export async function playBreakwater(browser, base, shots, record = false) {
       await input.fire();
       assert.equal((await read(page)).vehicleHp, 0);
       step = 'bridge guards and capture';
-      await input.forward(-12.8);
-      await clearGuards(page, input);
-      await input.forward(-14.4);
-      await wait(page, () => window.__game.state.area === 2);
+      const bridgeRing = POINTS[1].ring;
+      await input.forward(bridgeRing + RING_RADIUS + 0.5);
+      await clearAndCapture(page, input, 1);
+      const yard = await read(page);
+      assert.deepEqual([yard.player, yard.yaw, yard.pitch], [[0, 0, POINTS[2].start], 0, 0],
+        'capturing the bridge resets position and aim at the yard spawn');
       if (record) await shot('point-c');
       step = 'yard';
       await input.forward(-24.1);
