@@ -78,6 +78,59 @@ export async function checkModelFallback(browser, url, failure) {
   } finally { await page.close(); }
 }
 
+async function checkEffectFallback(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    const carbine = '**/games/breakwater/assets/kit/first-person-carbine.glb';
+    await page.route(carbine, route => route.fulfill({ status: 404 }));
+    const [response, warning] = await Promise.all([
+      page.waitForResponse(carbine, { timeout: 60000 }),
+      page.waitForEvent('console', {
+        predicate: message => message.type() === 'warning' &&
+          message.text().startsWith('Breakwater asset skipped: first-person-carbine '),
+        timeout: 60000,
+      }),
+      page.goto(url + '?state=b', { waitUntil: 'domcontentloaded' }),
+    ]);
+    assert.equal(response.status(), 404);
+    assert.match(warning.text(), /glTF fetch failed \(404\)/);
+    await ready(page);
+    await page.waitForFunction(() => window.__game.nodes.has('launcher'), null, { timeout: 60000 });
+    const weapon = () => page.evaluate(() => {
+      const { scene, renderer, nodes } = window.__game;
+      return {
+        carbineMounted: nodes.has('carbine'),
+        barrelRendered: renderer.partLocations.has(scene.parts.find(part => part.name === 'weapon-barrel')),
+        barrelScale: nodes.get('weapon-barrel').scale[0],
+        launcherVisible: nodes.get('launcher').scale[0] > .01,
+      };
+    });
+    const equip = async equipped => {
+      const frame = await page.evaluate(value => {
+        window.__game.state.equipped = value;
+        return window.__game.frame;
+      }, equipped);
+      await wait(page, start => window.__game.frame > start + 1, frame);
+    };
+    const procedural = { carbineMounted: false, barrelRendered: true, barrelScale: .15, launcherVisible: false };
+    await equip(false);
+    assert.deepEqual(await weapon(), procedural);
+    await equip(true);
+    const launcher = await weapon();
+    assert.ok(launcher.launcherVisible && launcher.barrelScale < .01);
+    await equip(false);
+    assert.deepEqual(await weapon(), procedural);
+    assert.deepEqual(await page.evaluate(() => ({
+      fallbackHidden: document.querySelector('#fallback').hidden,
+      runtimeError: window.__game.error ?? null,
+    })), { fallbackHidden: true, runtimeError: null });
+    assert.deepEqual(errors, []);
+    console.log('Breakwater effect fallback: carbine 404, procedural rifle retained, kit launcher swapped in and out.');
+  } finally { await page.close(); }
+}
+
 async function checkPracticeReplay(browser, url) {
   const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
   const saved = checkpoint(1, 700, ['area-0'], 20);
@@ -243,6 +296,8 @@ export async function playBreakwater(browser, base, shots, record = false) {
     try { await checkModelFallback(browser, url, failure); }
     catch (error) { errors.push(failure + ' asset fallback: ' + error.message); }
   }
+  try { await checkEffectFallback(browser, url); }
+  catch (error) { errors.push('carbine asset fallback: ' + error.message); }
   for (const mobile of [false, true]) {
     const mode = mobile ? 'touch' : 'desktop';
     const viewport = mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 };
