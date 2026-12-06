@@ -13,6 +13,15 @@ export async function tarnPlaythrough(browser, base, shots, touch) {
     recordVideo: record ? { dir: shots, size: viewport } : undefined,
   });
   const page = await ctx.newPage();
+  let releaseSpike, releaseOther;
+  const spikeGate = new Promise(resolve => { releaseSpike = resolve; });
+  const otherGate = new Promise(resolve => { releaseOther = resolve; });
+  if (!touch) await page.route('**/games/tarn/assets/*.glb', async route => {
+    const url = new URL(route.request().url());
+    await (url.pathname.endsWith('/spike.glb') ? spikeGate : otherGate);
+    if (url.pathname.endsWith('/coil.glb')) await route.fulfill({ status: 404, body: '' });
+    else await route.continue();
+  });
   page.on('pageerror', error => result.errors.push(error.message));
   const nameButton = name => page.getByRole('button', { name, exact: true });
   const press = async name => touch ? nameButton(name).tap() : nameButton(name).press('Space');
@@ -77,6 +86,21 @@ export async function tarnPlaythrough(browser, base, shots, touch) {
     if (!touch) {
       await strength.press('ArrowUp');
       assert.equal(await strength.inputValue(), '0.16', 'native slider keys work');
+      const scales = () => page.evaluate(() => [...window.__game.nodes.values()]
+        .filter(n => n.id.startsWith('spike-')).map(n => n.scale));
+      const before = await scales();
+      assert.equal(await page.evaluate(() => window.__game.assets.size), 0, '3D frames and controls work before any GLB arrives');
+      releaseSpike();
+      await page.waitForFunction(() => window.__game.scene.parts.some(p => p.name === 'spike-0/0'));
+      assert.equal(await page.evaluate(() => window.__game.assets.size), 1, 'one model swaps in while peers are pending');
+      assert.deepEqual(await scales(), before, 'late swap preserves the active field');
+      releaseOther();
+      await page.evaluate(() => window.__game.assetsReady);
+      assert.deepEqual(await page.evaluate(() => {
+        const { assets, scene } = window.__game;
+        const names = scene.parts.map(p => p.name);
+        return [assets.size, names.filter(name => /^coil-\d+$/.test(name)).length, names.includes('coil-0/0')];
+      }), [9, 5, false], 'a missing coil leaves all five procedural rings while other GLBs load');
       await setStrength(0.28);
       await page.waitForFunction(() => document.querySelector('#hold-meter').value > 0);
       await strength.press('ArrowLeft');
