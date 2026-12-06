@@ -12,7 +12,6 @@ const boxAt = (p, size) => ({
   max: p.map((v, i) => v + size[i] / 2),
 });
 const CAR_BOX = boxAt([VEHICLE[0], 1, VEHICLE[2]], [2.5, 2.15, VEHICLE_LENGTH]);
-const WRECK_ROLL = 0.26;
 const CRATE = { translation: [LOCKER[0], 0.85, LOCKER[2]], scale: [1.25, 1.7, 1] };
 const TOWER = [0, 2.3, -29.25];
 const aimVector = s => [
@@ -24,7 +23,7 @@ const hitBoxOf = enemy => boxAt(targetOf(enemy), [1.4, 1.85, 1.05]);
 function firstHit(a, b, candidates) {
   let hit = null;
   for (const candidate of candidates) {
-    const impact = candidate.intersect ? candidate.intersect(a, b) : segmentBox(a, b, candidate.box);
+    const impact = segmentBox(a, b, candidate.box);
     if (impact && (!hit || impact.t < hit.t)) hit = { ...candidate, t: impact.t };
   }
   return hit;
@@ -35,25 +34,6 @@ export function battle(e, presentation, start, lifecycle) {
   const obstacles = [...e.base.values()].filter(node => node.label === 'solid')
     .map(node => node.id === 'cover-2' ? boxAt(CRATE.translation, CRATE.scale) : boxAt(node.translation, node.scale));
   const walls = obstacles.map(box => ({ box, kind: 'cover' }));
-  const hull = e.base.get('vehicle-body');
-  const [width, height, length] = hull.scale;
-  const sin = Math.sin(WRECK_ROLL), cos = Math.cos(WRECK_ROLL);
-  const [x, y, z] = hull.translation;
-  const [wx, wy, wz] = VEHICLE_WRECK;
-  const localHull = boxAt(hull.translation, hull.scale);
-  const toWreckSpace = ([px, py, pz]) => [
-    (px - wx) * cos + (py - wy) * sin,
-    (py - wy) * cos - (px - wx) * sin,
-    pz - wz,
-  ];
-  const liveCar = { box: CAR_BOX, kind: 'car' };
-  const wreck = {
-    kind: 'cover',
-    box: boxAt([wx + x * cos - y * sin, wy + x * sin + y * cos, wz + z],
-      [width * cos + height * sin, width * sin + height * cos, length]),
-    intersect: (a, b) => segmentBox(toWreckSpace(a), toWreckSpace(b), localHull),
-  };
-  const vehicleCover = () => s.vehicleHp ? liveCar : wreck;
   const rearWall = e.base.get('back-wall');
   const lastSquadRow = rearWall.translation[2] - rearWall.scale[2] / 2 - 0.5;
   const squadRowSpacing = 1;
@@ -131,7 +111,8 @@ export function battle(e, presentation, start, lifecycle) {
     const a = eyeOf(s, crouch ? 0.8 : 1.25), b = aimVector(s).map((v, i) => a[i] + v * 26);
     const targets = s.enemies.filter(enemy => enemy.area === s.area && enemy.hp > 0)
       .map(enemy => ({ box: hitBoxOf(enemy), kind: 'guard', enemy }));
-    const hit = firstHit(a, b, [...walls, ...targets, vehicleCover()]);
+    if (s.vehicleHp) targets.push({ box: CAR_BOX, kind: 'car' });
+    const hit = firstHit(a, b, [...walls, ...targets]);
     trace(a, pointAt(a, b, hit?.t ?? 1));
     presentation.tone(rocket ? 105 : 210);
     if (!hit) { presentation.say('Shot missed.', 'fire'); return; }
@@ -157,7 +138,7 @@ export function battle(e, presentation, start, lifecycle) {
   }
 
   function exposed(from, to) {
-    return !firstHit(from, to, [...walls, vehicleCover()]);
+    return !firstHit(from, to, s.vehicleHp ? [...walls, { box: CAR_BOX, kind: 'car' }] : walls);
   }
 
   function threat(from, damage, source, targetHeight) {
@@ -208,7 +189,7 @@ export function battle(e, presentation, start, lifecycle) {
   }
 
   function move(dx, dz, dt) {
-    s.player = moveCircle(s.player, dx * dt, dz * dt, [...obstacles, vehicleCover().box]);
+    s.player = moveCircle(s.player, dx * dt, dz * dt, s.vehicleHp ? [...obstacles, CAR_BOX] : obstacles);
     s.player[2] = Math.max(POINTS[s.area].ring - 2.7, s.player[2]);
   }
 
@@ -269,7 +250,7 @@ export function battle(e, presentation, start, lifecycle) {
       }
     }
     if (!presentation.reduced.matches) e.set('aircraft', { translation: [-25 + e.t * 3 % 50, 12, -16] });
-    e.set('vehicle', { translation: s.vehicleHp ? VEHICLE : VEHICLE_WRECK, rotation: quat([0, 0, 1], s.vehicleHp ? 0 : WRECK_ROLL) });
+    e.set('vehicle', { translation: s.vehicleHp ? VEHICLE : VEHICLE_WRECK, rotation: quat([0, 0, 1], s.vehicleHp ? 0 : 0.26) });
     const fog = s.smoke ? clamp((SMOKE_SECONDS - s.smoke) * 4, 0.01, 1) * clamp(s.smoke, 0.01, 1) : 0.001;
     e.set('smoke', { translation: [0, 1.3, -29.25], scale: [fog * 2.9, fog * 0.7, fog * 0.4] });
     const eye = eyeOf(s, crouch ? 0.8 : 1.25);

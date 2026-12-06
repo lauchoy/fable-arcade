@@ -26,11 +26,18 @@ assert.equal(advanceCapture(state, HOLD_SECONDS), false);
 assert.equal(state.capture, 0, 'leaving the ring interrupts the hold');
 
 enterPoint(state, 1, true);
-assert.ok(Math.max(VEHICLE[2], VEHICLE_WRECK[2]) + VEHICLE_LENGTH / 2 < ringOf(state)[2] - RING_RADIUS,
-  'both vehicle poses leave the bridge capture ring clear');
+assert.ok(VEHICLE[2] + VEHICLE_LENGTH / 2 < ringOf(state)[2] - RING_RADIUS,
+  'the live vehicle leaves the bridge capture ring clear');
+const hull = node('vehicle-body');
+const wreckLateralBound = Math.hypot(hull.scale[0] / 2, hull.translation[1] + hull.scale[1] / 2);
+assert.ok(VEHICLE_WRECK[0] - wreckLateralBound > ringOf(state)[0] + RING_RADIUS,
+  'the wreck remains beside the ring even when tilted');
+const wreckRear = VEHICLE_WRECK[2] - VEHICLE_LENGTH / 2;
 const divider = node('divider-1-1');
-assert.ok(VEHICLE_WRECK[2] + VEHICLE_LENGTH / 2 < divider.translation[2] - divider.scale[2] / 2,
+assert.ok(wreckRear > divider.translation[2] + divider.scale[2] / 2,
   'the wreck sits clear of the bridge divider');
+assert.ok(wreckRear > Math.max(POINTS[2].start, ...['enemy-4', 'enemy-5'].map(id => node(id).translation[2])),
+  'the wreck is behind every line from the yard spawn or farther into the yard to either guard');
 assert.equal(state.health, 18);
 assert.equal(state.ammo, 1);
 assert.match(toggleLauncher(state), /marked launcher crate/);
@@ -86,14 +93,10 @@ const noop = () => {};
 const env = {
   assets: new Map(), state: {}, base: new Map(scene.nodes.map(part => [part.id, part])),
   params: new URLSearchParams(), keys: new Set(), frozen: true,
-  canvas: { addEventListener: noop }, set: noop, hide: noop, scale: noop, project: noop, rotate: noop,
-  pressed: new Set(), pointer: { clicks: [] },
+  canvas: { addEventListener: noop }, set: noop, hide: noop, scale: noop, project: noop,
   point: id => node(id).translation,
 };
-const view = {
-  reduced: { matches: true }, clearInputs: noop, controls: noop, draw: noop, paused: () => false,
-  held: () => false, shotPending: () => false, say: noop, tone: noop,
-};
+const view = { reduced: { matches: true }, clearInputs: noop, controls: noop, draw: noop, paused: () => false };
 const originalMatchMedia = globalThis.matchMedia;
 try {
   globalThis.matchMedia = () => ({ matches: false });
@@ -111,48 +114,5 @@ assert.deepEqual([renderEnv.state.equipped, renderEnv.state.tracers, renderEnv.s
 assert.deepEqual(renderEnv.camera.eye, [0, 1.25, 3]);
 assert.equal(typeof renderEnv.set, 'function');
 assert.equal(typeof renderEnv.hide, 'function');
-
-enterPoint(env.state, 2);
-env.frozen = false;
-env.started = true;
-env.state.enemies[4].hp = 0;
-env.state.smoke = SMOKE_SECONDS;
-env.keys.add('KeyS');
-for (let i = 0; i < 3; i++) env.update(0.1);
-env.keys.delete('KeyS');
-env.keys.add('KeyD');
-for (let i = 0; i < 8; i++) env.update(0.1);
-env.keys.delete('KeyD');
-assert.ok(env.state.player[0] > 3, 'the player can strafe behind the wreck');
-env.state.enemies[5].nextFire = 0;
-env.update(0.1);
-assert.equal(env.state.health, 100, 'the wreck blocks the right guard at the yard spawn');
-const behindWreck = env.state.player[2];
-env.keys.add('KeyW');
-for (let i = 0; i < 8; i++) env.update(0.1);
-env.keys.delete('KeyW');
-assert.ok(env.state.player[2] < behindWreck && env.state.player[2] > VEHICLE_WRECK[2] + VEHICLE_LENGTH / 2,
-  'the wreck stops the player from walking through the hull');
-env.state.player = [0, 0, POINTS[2].start];
-env.state.enemies[5].nextFire = 0;
-env.update(0.1);
-assert.equal(env.state.health, 86, 'the same guard can shoot when the wreck is out of the sightline');
-
-const shootRightGuard = () => {
-  const { player, enemies } = env.state;
-  const [x, , z] = enemies[5].origin;
-  env.state.yaw = Math.atan2(x - player[0], player[2] - z);
-  env.state.pitch = Math.atan2(0.93 - 1.25, Math.hypot(x - player[0], z - player[2]));
-  env.state.cooldown = 0;
-  env.pressed.add('Space');
-  env.update(0.1);
-  env.pressed.delete('Space');
-};
-env.state.player = [0.76, 0, POINTS[2].start];
-shootRightGuard();
-assert.equal(env.state.enemies[5].hp, 1, 'a shot above the low side of the tilted hull hits the guard');
-env.state.player = [3.04, 0, behindWreck];
-shootRightGuard();
-assert.equal(env.state.enemies[5].hp, 1, 'a shot through the tilted hull does not hit the guard');
 
 console.log('Breakwater logic passed: ring hold, armour and smoke gates, smoke fallback, full-kit retry, versioned checkpoints.');
