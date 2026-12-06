@@ -7,6 +7,36 @@ const wait = (page, predicate, arg) => page.waitForFunction(predicate, arg, WAIT
 const read = page => page.evaluate(() => window.__game.state);
 const ready = page => wait(page, () => window.__game?.frame > 0 && document.querySelector('#loading').hidden);
 
+export async function checkMissingModel(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    const missingRing = '**/games/breakwater/assets/kit/capture-ring.glb';
+    await page.route(missingRing, route => route.fulfill({ status: 404 }));
+    const [response] = await Promise.all([
+      page.waitForResponse(missingRing, { timeout: 60000 }),
+      page.goto(url + '?state=a'),
+    ]);
+    assert.equal(response.status(), 404);
+    await ready(page);
+    const otherModels = ['weapon-hands', 'enemy-0-kit'];
+    await wait(page, ids => ids.every(id => window.__game.nodes.has(id)), otherModels);
+    assert.deepEqual(await page.evaluate(() => {
+      const { scene, nodes, error } = window.__game;
+      return {
+        geometry: scene.inspect({ ids: ['zone-0'] }).nodes[0].geometry,
+        ringKitMounted: nodes.has('zone-0-kit'),
+        fallbackHidden: document.querySelector('#fallback').hidden,
+        runtimeError: error ?? null,
+      };
+    }), { geometry: 'ring', ringKitMounted: false, fallbackHidden: true, runtimeError: null });
+    const mounted = await page.evaluate(() => window.__game.scene.inspect().assets.map(asset => asset.node));
+    for (const id of otherModels) assert.ok(mounted.includes(id), id + ' should still mount');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+}
+
 async function checkPracticeReplay(browser, url) {
   const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
   const saved = checkpoint(1, 700, ['area-0'], 20);
@@ -158,6 +188,8 @@ async function clearGuards(page, input) {
 export async function playBreakwater(browser, base, shots, record = false) {
   const errors = [];
   const url = base + '/games/breakwater/index.html';
+  try { await checkMissingModel(browser, url); }
+  catch (error) { errors.push('missing GLB fallback: ' + error.message); }
   for (const mobile of [false, true]) {
     const mode = mobile ? 'touch' : 'desktop';
     const viewport = mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 };
