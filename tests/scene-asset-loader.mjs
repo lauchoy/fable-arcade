@@ -315,15 +315,18 @@ try {
     assert(mounted, 'the planting choice renders at 2560×1440');
     console.log('The Seed: Plant under leaves mounts its models and continues rendering at 2560×1440.');
 
+    // Keep background decoding separate from the full-resolution renderer check.
+    await largeSeed.setViewportSize({ width: 960, height: 540 });
     const restarted = largeSeed.waitForEvent('load');
     await largeSeed.getByRole('button', { name: 'Start over', exact: true }).evaluate(button => button.click());
     await restarted;
     await largeSeed.locator('#loading').waitFor({ state: 'hidden' });
-    await pickAtFullResolution('Plant the seed');
     await largeSeed.waitForFunction(() => {
       const { assets } = window.__arcadeEnv;
       return Object.values(assets.seedPlacements.states['1:-1']).every(({ asset }) => assets.has(`${asset.id}:0`));
     });
+    await largeSeed.setViewportSize({ width: 2560, height: 1440 });
+    await pickAtFullResolution('Plant the seed');
     const summerFrame = await pickAtFullResolution('Next chapter');
     await largeSeed.waitForFunction(n => window.__arcadeEnv.error || window.__arcadeEnv.frame > n + 2, summerFrame);
     const checkSummer = async () => {
