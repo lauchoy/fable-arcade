@@ -3,6 +3,7 @@ import { testPinball } from '../games/under-the-glass/range.test.mjs';
 import { WALLS, startBoard, traceRiver, suggest, playMove, readRun } from '../games/tile-river/board.js';
 import { moveCircle, circleBlocked, segmentBox } from '../games/shared/worlds.js';
 import { optics } from '../games/shared/optics.js';
+import '../games/breakwater/operation.test.mjs';
 import { ROUNDS, advanceRange, aimFor, createRange, launch, prizeFor, runStats, startRound } from '../games/cork-gallery/range.js';
 import { aimPour, CLEAN_LIMIT, inMouth, landing, newPour, RECIPES, recipeRecord, tickPour } from '../games/comb/pour.js';
 import {
