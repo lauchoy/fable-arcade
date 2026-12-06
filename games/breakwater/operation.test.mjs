@@ -138,4 +138,21 @@ env.state.enemies[5].nextFire = 0;
 env.update(0.1);
 assert.equal(env.state.health, 86, 'the same guard can shoot when the wreck is out of the sightline');
 
+const shootRightGuard = () => {
+  const { player, enemies } = env.state;
+  const [x, , z] = enemies[5].origin;
+  env.state.yaw = Math.atan2(x - player[0], player[2] - z);
+  env.state.pitch = Math.atan2(0.93 - 1.25, Math.hypot(x - player[0], z - player[2]));
+  env.state.cooldown = 0;
+  env.pressed.add('Space');
+  env.update(0.1);
+  env.pressed.delete('Space');
+};
+env.state.player = [0.76, 0, POINTS[2].start];
+shootRightGuard();
+assert.equal(env.state.enemies[5].hp, 1, 'a shot above the low side of the tilted hull hits the guard');
+env.state.player = [3.04, 0, behindWreck];
+shootRightGuard();
+assert.equal(env.state.enemies[5].hp, 1, 'a shot through the tilted hull does not hit the guard');
+
 console.log('Breakwater logic passed: ring hold, armour and smoke gates, smoke fallback, full-kit retry, versioned checkpoints.');

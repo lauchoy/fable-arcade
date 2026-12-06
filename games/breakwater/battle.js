@@ -24,7 +24,7 @@ const hitBoxOf = enemy => boxAt(targetOf(enemy), [1.4, 1.85, 1.05]);
 function firstHit(a, b, candidates) {
   let hit = null;
   for (const candidate of candidates) {
-    const impact = segmentBox(a, b, candidate.box);
+    const impact = candidate.intersect ? candidate.intersect(a, b) : segmentBox(a, b, candidate.box);
     if (impact && (!hit || impact.t < hit.t)) hit = { ...candidate, t: impact.t };
   }
   return hit;
@@ -38,10 +38,21 @@ export function battle(e, presentation, start, lifecycle) {
   const hull = e.base.get('vehicle-body');
   const [width, height, length] = hull.scale;
   const sin = Math.sin(WRECK_ROLL), cos = Math.cos(WRECK_ROLL);
-  const wreckBox = boxAt([VEHICLE_WRECK[0] - hull.translation[1] * sin,
-    VEHICLE_WRECK[1] + hull.translation[1] * cos, VEHICLE_WRECK[2]],
-  [width * cos + height * sin, width * sin + height * cos, length]);
-  const liveCar = { box: CAR_BOX, kind: 'car' }, wreck = { box: wreckBox, kind: 'cover' };
+  const [x, y, z] = hull.translation;
+  const [wx, wy, wz] = VEHICLE_WRECK;
+  const localHull = boxAt(hull.translation, hull.scale);
+  const toWreckSpace = ([px, py, pz]) => [
+    (px - wx) * cos + (py - wy) * sin,
+    (py - wy) * cos - (px - wx) * sin,
+    pz - wz,
+  ];
+  const liveCar = { box: CAR_BOX, kind: 'car' };
+  const wreck = {
+    kind: 'cover',
+    box: boxAt([wx + x * cos - y * sin, wy + x * sin + y * cos, wz + z],
+      [width * cos + height * sin, width * sin + height * cos, length]),
+    intersect: (a, b) => segmentBox(toWreckSpace(a), toWreckSpace(b), localHull),
+  };
   const vehicleCover = () => s.vehicleHp ? liveCar : wreck;
   const rearWall = e.base.get('back-wall');
   const lastSquadRow = rearWall.translation[2] - rearWall.scale[2] / 2 - 0.5;
