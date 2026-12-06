@@ -74,9 +74,22 @@ function install(env, fits, decoded, placements, digest) {
     for (const id of fallback) if (env.nodes.has(id)) fallbacks.add(id);
     let fields;
     if (slot === 'shadow') fields = shadowFields(env, node, index);
-    else if (slot) fields = { scale: sized(node.scale, visible(env.nodes.get(fallback[0]))) };
+    else if (slot) {
+      const fallbackNode = env.nodes.get(fallback[0]);
+      fields = { scale: sized(node.scale, visible(fallbackNode)) };
+      if (slot === 'bull' && !fits.actors.has('plate-' + index)) {
+        fields.translation = fallbackNode.translation;
+      }
+    }
     return { type: 'add-node', node: { ...node, ...fields } };
   });
+  const restoredMarks = [];
+  for (const { slot, index } of placements) {
+    if (slot !== 'plate') continue;
+    const bull = fits.actors.get('bull-' + index);
+    if (bull) restoredMarks.push({ type: 'set-node', id: bull.id, translation: bull.translation });
+  }
+  ops.push(...restoredMarks);
   for (const id of fallbacks) ops.push({ type: 'set-node', id, visible: false });
   const revision = env.scene.revision;
   env.assets.set(key, decoded);
@@ -98,6 +111,7 @@ function install(env, fits, decoded, placements, digest) {
     if (slot === 'shadow') fits.shadows.set(index, node);
     else if (slot) fits.actors.set(fallback[0], node);
   }
+  for (const { id, translation } of restoredMarks) env.nodes.get(id).translation = translation;
   env.renderer.shadowsDirty = true;
 }
 

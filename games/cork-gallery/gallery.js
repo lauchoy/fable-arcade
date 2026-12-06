@@ -5,6 +5,7 @@ const RECORD_KEY = 'fable-arcade.cork-gallery.v1';
 const PRIZES = ['', 'Blue ribbon', 'Brass rosette'];
 const AIM_LIMIT = 0.03;
 const PLATE_LIFT = PLATE_RADIUS + 0.06;
+const RAIL_DISPLAY_SCALE = 0.85;
 const COUNTER_GUN = [2.6, 0.53, 1.15];
 
 function playerRecordKey() {
@@ -67,12 +68,15 @@ export function gallery(e) {
 
   function selectTargets(targets) {
     s.targets = targets;
-    const visible = new Set(targets.map(t => t.id));
+    const visible = new Map(targets.map(target => [target.id, target]));
     for (const id of ids) {
-      const show = visible.has(id);
-      e.scale('plate-' + id, show ? [PLATE_RADIUS / e.base.get('plate-' + id).scale[0], PLATE_RADIUS / e.base.get('plate-' + id).scale[1], 1] : 0.0001);
-      e.scale('bull-' + id, show ? [1.42, 1.42, 1] : 0.0001);
-      e.hide('hinge-' + id, !show);
+      const target = visible.get(id);
+      const displayScale = target?.travel ? RAIL_DISPLAY_SCALE : 1;
+      const radius = PLATE_RADIUS * displayScale;
+      const mark = 1.42 * displayScale;
+      e.scale('plate-' + id, target ? [radius / e.base.get('plate-' + id).scale[0], radius / e.base.get('plate-' + id).scale[1], 1] : 0.0001);
+      e.scale('bull-' + id, target ? [mark, mark, 1] : 0.0001);
+      e.hide('hinge-' + id, !target);
     }
   }
 
