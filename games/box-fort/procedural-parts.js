@@ -309,4 +309,7 @@ export const proceduralParts = {
   'tower-pedestal-top': [
     ['tower-pedestal-top', 'box', 'navy'],
   ],
+  'tower-lookout-tier': [
+    ['tower-lookout-tier', 'box', 'navy'],
+  ],
 };

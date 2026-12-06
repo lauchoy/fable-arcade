@@ -233,7 +233,8 @@
 {"id":"band-trace","geometry":"flat","material":"trace","translation":[0,1,0],"scale":[0.019,0.019,1],"visible":false},
 {"id":"fort-set","asset":{"id":"666f72742d7365742f626f782d666f7274000000000000000000000000000000"}},
 {"id":"tower-pedestal-base","asset":{"id":"746f7765722d63726174652f626f782d666f7274000000000000000000000000"},"translation":[-2.8,0.28,-26.5],"scale":[1.65,0.56,1.58]},
-{"id":"tower-pedestal-top","asset":{"id":"737461636b2d636172746f6e2f626f782d666f72740000000000000000000000"},"translation":[-2.8,0.765,-26.5],"scale":[1.43,0.41,1.39]}
+{"id":"tower-pedestal-top","asset":{"id":"737461636b2d636172746f6e2f626f782d666f72740000000000000000000000"},"translation":[-2.8,0.765,-26.5],"scale":[1.65,0.41,1.58]},
+{"id":"tower-lookout-tier","asset":{"id":"737461636b2d636172746f6e2f626f782d666f72740000000000000000000000"},"translation":[-2.8,1.175,-26.5],"scale":[1.65,0.41,1.58]}
 ],
 "camera":{"eye":[0,1.25,3],"target":[0,1.15,-5],"up":[0,1,0],"fov":62,"near":0.1,"far":55},
 "environment":{"world":false,"setup":"studio","environmentIntensity":1,"environmentRotation":0,"lightDirection":[-3,4,5],"keyColor":[1.5,1.39,1.28],"keyIntensity":0.9,"fillIntensity":0,"ambientIntensity":0.56,"daylight":0.5,"pointLights":[{"position":[2.9,2.6,1],"color":[1,0.96,0.9],"intensity":3.5,"radius":0.65,"range":10},{"position":[2.9,2.6,-9.5],"color":[1,0.96,0.9],"intensity":3.5,"radius":0.65,"range":10},{"position":[2.9,2.6,-20.5],"color":[1,0.96,0.9],"intensity":3.5,"radius":0.65,"range":10},{"position":[2.9,2.6,-28],"color":[1,0.96,0.9],"intensity":3.5,"radius":0.65,"range":10}],"skyTop":[0.45,0.45,0.46],"skyBottom":[0.3,0.3,0.32],"fogColor":[0.35,0.43,0.43],"fogDensity":null,"volumeFog":{"density":0,"minimum":[-100,0,-100],"maximum":[100,20,100],"color":[0.8,0.85,0.9],"ambient":[0.03,0.035,0.04],"drift":[0.03,0,0],"steps":16,"anisotropy":0.3,"noiseAmount":0.5,"noiseScale":0.3,"maxDistance":100,"heightFalloff":0},"ground":false,"objectReflections":false},

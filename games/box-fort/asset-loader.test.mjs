@@ -23,6 +23,7 @@ export async function checkStreaming(browser, base) {
       status: 200, contentType: 'model/gltf-binary', body: 'not a GLB',
     }));
     await page.route('**/tin-lid.glb', async route => { await hold; await route.continue(); });
+    await page.route('**/stack-carton.glb', async route => { await hold; await route.continue(); });
     await page.route('**/tower-crate.glb', async route => { await holdMount; await route.continue(); });
     const missing = page.waitForResponse(response => response.url().endsWith('/gate-crate.glb'));
     const corrupt = page.waitForResponse(response => response.url().endsWith('/tunnel-crate.glb'));
@@ -31,6 +32,23 @@ export async function checkStreaming(browser, base) {
     await page.getByRole('button', { name: 'Start patrol', exact: true }).click();
     await page.waitForFunction(() => window.__game.state.phase === 'playing');
     assert.ok(await page.evaluate(() => window.__game.scene.parts.some(p => p.name === 'tin-lid-fallback')));
+    assert.ok(await page.evaluate(() => {
+      const { base, scene, renderer } = window.__game;
+      const tiers = ['tower-pedestal-base', 'tower-pedestal-top', 'tower-lookout-tier'].map(id => base.get(id));
+      const collider = base.get('tower-stack');
+      const lookout = base.get('enemy-4');
+      const [x, y, z] = collider.translation;
+      const [width, height, depth] = collider.scale;
+      let top = y - height / 2;
+      const fillsCollider = tiers.every(({ translation: [tx, ty, tz], scale: [w, h, d], label }) => {
+        const seated = Math.abs(ty - h / 2 - top) < 1e-6;
+        top = ty + h / 2;
+        return seated && tx === x && tz === z && w === width && d === depth && label !== 'solid';
+      });
+      return fillsCollider && Math.abs(top - (y + height / 2)) < 1e-6 &&
+        lookout.translation[0] === x && lookout.translation[2] === z && Math.abs(lookout.translation[1] - top) < 1e-6 &&
+        scene.parts.some(p => p.name === 'tower-lookout-tier-fallback' && renderer.partLocations.has(p));
+    }));
     assert.equal((await missing).status(), 404);
     assert.equal((await corrupt).status(), 200);
     release();
@@ -63,6 +81,7 @@ export async function checkStreaming(browser, base) {
     assert.ok(parts.includes('tunnel-crate-fallback') && parts.includes('tower-crate-fallback'));
     assert.ok(parts.includes('paper-0-fallback') && !parts.includes('paper-1-fallback'));
     assert.ok(!parts.includes('tin-lid-fallback'));
+    assert.ok(!parts.includes('tower-lookout-tier-fallback'));
     console.log('Box Fort streaming: controls work while a GLB is held; the delayed model swaps in and the 404 and invalid placement keep procedural shapes');
     console.log('Box Fort rollback: corrupt GLB and renderer upload failure keep their procedural models, frames and controls');
   } finally {
