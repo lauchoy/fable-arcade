@@ -37,7 +37,7 @@ export function battle(e, presentation, start, lifecycle) {
   const rearWall = e.base.get('back-wall');
   const lastSquadRow = rearWall.translation[2] - rearWall.scale[2] / 2 - 0.5;
   const squadRowSpacing = 1;
-  const squadYard = Array.from({ length: 6 }, (_, i) => [-1.8 + (i % 3) * 1.8, 0, -27.6 - Math.floor(i / 3) * 0.65]);
+  const squadYard = Array.from({ length: 6 }, (_, i) => [-1.8 + (i % 3) * 1.8, 0, -28.25 + Math.floor(i / 3) * 0.65]);
   Object.assign(s, { fired: 0, defeats: 0, charge: 0, vx: 0, vz: 0, enemies: Array.from({ length: 6 }, (_, id) =>
     ({ id, area: Math.floor(id / 2), origin: e.point('enemy-' + id) })) });
   let towerNext;

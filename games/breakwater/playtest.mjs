@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { CHECKPOINT_KEY, checkpoint } from './operation.js';
+import { CHECKPOINT_KEY, POINTS, RING_RADIUS, checkpoint } from './operation.js';
 
 const WAIT = { timeout: 25000 };
 const wait = (page, predicate, arg) => page.waitForFunction(predicate, arg, WAIT);
@@ -232,9 +232,10 @@ export async function playBreakwater(browser, base, shots, record = false) {
       await input.fire();
       assert.equal((await read(page)).vehicleHp, 0);
       step = 'bridge guards and capture';
-      await input.forward(-12.8);
+      const bridgeRing = POINTS[1].ring;
+      await input.forward(bridgeRing + RING_RADIUS + 0.5);
       await clearGuards(page, input);
-      await input.forward(-14.4);
+      await input.forward(bridgeRing);
       await wait(page, () => window.__game.state.area === 2);
       if (record) await shot('point-c');
       step = 'yard';
