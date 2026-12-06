@@ -30,32 +30,46 @@ export async function loadAssets(recipe) {
     const model = namedModels.get(node.id) ?? families.find(([prefix]) => node.id.startsWith(prefix))?.[1];
     return model ? [[node, model]] : [];
   });
-  const assets = new Map();
-  if (!placements.length) return assets;
+  if (!placements.length) return null;
 
-  const response = await fetch(new URL('manifest.json', models));
-  if (!response.ok) throw new Error(`Under the glass model manifest: HTTP ${response.status}`);
-  const manifest = await response.json();
+  let manifest;
+  try {
+    const response = await fetch(new URL('manifest.json', models));
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    manifest = await response.json();
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('Invalid model manifest');
+  } catch (error) {
+    console.warn('Under the glass: using primitives because the model manifest failed to load.', error);
+    return null;
+  }
   const names = [...new Set(placements.map(([, model]) => model))];
-  for (const name of names) {
-    if (!/^[0-9a-f]{64}$/.test(manifest[name])) throw new Error(`Missing model digest for ${name}`);
-  }
-
   const loads = await Promise.allSettled(names.map(async name => {
+    const id = manifest[name];
+    if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) throw new Error(`Missing model digest for ${name}`);
     const decoded = await loadGltf(new URL(`${name}.glb`, models));
-    assets.set(`${manifest[name]}:0`, decoded);
+    return { id, decoded };
   }));
-  const failure = loads.find(result => result.status === 'rejected');
-  if (failure) {
-    for (const asset of assets.values()) asset.dispose();
-    throw failure.reason;
+  const assets = new Map();
+  const loaded = new Map();
+  for (const [index, result] of loads.entries()) {
+    const name = names[index];
+    if (result.status === 'fulfilled') {
+      const { id, decoded } = result.value;
+      assets.set(`${id}:0`, decoded);
+      loaded.set(name, id);
+    } else {
+      console.warn(`Under the glass: using primitives for ${name}.`, result.reason);
+    }
   }
+  if (!assets.size) return null;
+
   for (const [node, model] of placements) {
+    if (!loaded.has(model)) continue;
     delete node.geometry;
     delete node.material;
-    node.asset = { id: manifest[model] };
+    node.asset = { id: loaded.get(model) };
   }
-  if (names.includes('LauncherStatic')) {
+  if (loaded.has('LauncherStatic')) {
     for (const node of recipe.nodes) if (launcherParts.has(node.id)) {
       delete node.geometry;
       delete node.material;

@@ -1,6 +1,44 @@
 import assert from 'node:assert/strict';
 import { STATIONS, targetAim } from './range.js';
 
+async function checkPinballAssets(page) {
+  const shots = await page.evaluate(() => {
+    const e = window.__game;
+    return e.recipe.nodes.filter(n => n.id.startsWith('shot-')).map(n => ({
+      id: n.id,
+      asset: n.asset?.id,
+      hidden: n.visible === false && e.nodes.get(n.id).scale.every(value => value < 0.001),
+      mounted: e.scene.parts.some(part => part.name.startsWith(n.id + '/'))
+    }));
+  });
+  assert(shots.length > 0, 'projectiles are authored');
+  for (const shot of shots) {
+    assert(shot.asset && shot.hidden && shot.mounted, `${shot.id} mounts as a hidden GLB projectile`);
+  }
+
+  const fallback = await page.context().browser().newPage();
+  try {
+    await fallback.route('**/models/Pinball.glb', route => route.fulfill({ status: 404 }));
+    await Promise.all([
+      fallback.waitForEvent('console', {
+        predicate: msg => msg.type() === 'warning' && msg.text().includes('using primitives for Pinball'),
+        timeout: 30000,
+      }),
+      fallback.goto(new URL('?state=area1&t=0', page.url()).href)
+    ]);
+    await fallback.waitForFunction(() => window.__game?.frame > 0);
+    assert(await fallback.evaluate(() => {
+      const e = window.__game;
+      const shot = e.nodes.get('shot-0');
+      return !e.error && shot.geometry && shot.material && !shot.asset
+        && e.scene.parts.some(part => part.name === 'shot-0')
+        && e.nodes.get('floor').asset && e.scene.parts.some(part => part.name.startsWith('floor/'));
+    }), 'a missing Pinball GLB keeps the primitive shot and leaves other GLBs mounted');
+  } finally {
+    await fallback.close();
+  }
+}
+
 export async function playPinball(page, { touch = false, capture = async () => {} } = {}) {
   const session = touch ? await page.context().newCDPSession(page) : null;
   const dispatch = (type, touchPoints = []) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
@@ -55,11 +93,17 @@ export async function playPinball(page, { touch = false, capture = async () => {
     if (timed) await wait(() => window.__game.state.time % 4 < 0.92
       && document.querySelector('#bumper-state').textContent === 'OPEN · Release now');
     await chargeEnd();
+    if (label) await wait(() => {
+      const e = window.__game;
+      return e.state.shot && e.scene.parts.some(part => part.name.startsWith('shot-0/')
+        && Math.hypot(...part.matrix.slice(0, 3)) > 0.01);
+    });
     await page.waitForFunction(fired => window.__game.state.fired === fired + 1 && !window.__game.state.shot, before.fired);
     assert.deepEqual(await page.evaluate(() => [window.__game.state.yaw, window.__game.state.pitch]), [before.yaw, before.pitch]);
   };
 
   try {
+    if (!touch) await checkPinballAssets(page);
     await capture('start');
     const before = await record();
     await aim(0.1, 0.36);
