@@ -4,6 +4,29 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 
+test('Comb renders on desktop WebGL2 without float color buffers', async () => {
+  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+    await page.addInitScript(() => {
+      const getExtension = WebGL2RenderingContext.prototype.getExtension;
+      WebGL2RenderingContext.prototype.getExtension = function (name) {
+        return name === 'EXT_color_buffer_float' ? null : getExtension.call(this, name);
+      };
+    });
+    const base = process.env.COMB_TEST_URL || 'http://127.0.0.1:8080';
+    await page.goto(new URL('/games/comb/index.html?t=0', base).href);
+    await page.waitForFunction(() => window.__game?.error || window.__game?.frame > 2, null, { timeout: 30000, polling: 150 });
+    const state = await page.evaluate(() => {
+      const { error, renderer, light } = window.__game;
+      return { error, hdr: renderer.capabilities.hdr, map: Boolean(light?.map) };
+    });
+    assert.deepEqual(state, { error: undefined, hdr: false, map: false });
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Comb stays playable when one GLB is missing and another fails to mount', async () => {
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const floorGate = Promise.withResolvers();

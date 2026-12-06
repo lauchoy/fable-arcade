@@ -22,11 +22,22 @@ function warmStudioMap() {
   return createEnvironmentMap({ width, height, data, intensity: 0.85 });
 }
 
+function prepareStudioLight(env) {
+  if (!env.renderer.capabilities.hdr) return;
+  try {
+    const map = warmStudioMap();
+    env.renderer.prepareEnvironment(map);
+    env.light = { ...env.scene.environment, map };
+  } catch (error) {
+    console.warn('Comb: using studio lighting without an environment map.', error);
+  }
+}
+
 boot('comb', env => {
   let economical = useEconomicalCombRendering();
   const isEconomical = () => economical;
   env.renderer.pixelRatio = economical ? Math.min(env.renderer.pixelRatio, 0.75) : 1.5;
-  if (!economical) env.light = { ...env.scene.environment, map: warmStudioMap() };
+  if (!economical) prepareStudioLight(env);
   offsetCombLabel(env.renderer);
   comb(env);
   if (env.frozen) return streamCombAssets(env, isEconomical);
