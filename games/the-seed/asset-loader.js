@@ -1,5 +1,6 @@
 import { loadGltf } from '../../assets/67js/gltf.js';
 import '../../assets/67js/replace-textured-parts.js';
+import { estimateFrameBytes } from '../../assets/67js/67.module.js';
 
 const models = new URL('./models/', import.meta.url);
 const hidden = [0.0001, 0.0001, 0.0001];
@@ -68,9 +69,36 @@ export async function loadSeedAssets(recipe) {
   }
 }
 
+function reserveSwapMemory({ renderer, assets, nodes }, placements) {
+  const newGeometry = new Set();
+  let instances = 0;
+  for (const [name, { asset }] of Object.entries(placements)) {
+    if (nodes.get(name).asset?.id === asset.id) continue;
+    for (const { geometry } of assets.get(`${asset.id}:0`).parts) {
+      newGeometry.add(geometry);
+      instances++;
+    }
+  }
+  if (!instances) return;
+  const geometryBytes = [...newGeometry].reduce((bytes, geometry) => bytes +
+    geometry.positions.byteLength + geometry.normals.byteLength + geometry.indices.byteLength +
+    (geometry.uvs?.byteLength ?? 0) + (geometry.lightUvs?.byteLength ?? 0) * 2 +
+    (geometry.colors?.byteLength ?? 0) + ((geometry.surfaceMasks ?? geometry.skyVisibility)?.length ?? 0) * 16, 0);
+  const reserve = 2 * geometryBytes + instances * 256 + 2 ** 21;
+  const budget = renderer.memoryBudgetMiB;
+  const frame = estimateFrameBytes(renderer.canvas.width, renderer.canvas.height, renderer.samples, 2048,
+    { hdr: renderer.hdr, depth: renderer.depth, bloom: !renderer.benchmark });
+  if (frame + renderer.geometryBytes + renderer.textureBytes + reserve <= budget * 2 ** 20) return;
+  // A model swap allocates its new buffers before releasing the old ones.
+  renderer.memoryBudgetMiB = budget - reserve / 2 ** 20;
+  try { renderer.resize(); }
+  finally { renderer.memoryBudgetMiB = budget; }
+}
+
 export function stageSeedAssets(e, { chapter, choice }) {
   const { names, states } = e.assets.seedPlacements;
   const placements = states[`${chapter}:${choice ?? -1}`];
+  reserveSwapMemory(e, placements);
   for (const name of names) {
     const placement = placements[name];
     if (placement) e.set(name, placement);
