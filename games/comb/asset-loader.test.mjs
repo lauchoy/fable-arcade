@@ -1,6 +1,7 @@
 // With npm start running, run node --test games/comb/asset-loader.test.mjs.
 // Set COMB_TEST_URL if the server is not at http://127.0.0.1:8080.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { chromium } from 'playwright';
 
@@ -101,6 +102,55 @@ test('Comb stays playable when one GLB is missing and another fails to mount', a
     assert.deepEqual(errors, []);
   } finally {
     floorGate.resolve();
+    await browser.close();
+  }
+});
+
+test('Comb stays playable when a GLB response is successful but corrupt', async () => {
+  const label = await readFile(new URL('./assets/label.glb', import.meta.url));
+  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+    const labelRoute = '**/games/comb/assets/label.glb';
+    await page.route(labelRoute, route => route.fulfill({
+      status: 200, contentType: 'model/gltf-binary', body: label.subarray(0, 12),
+    }));
+    const base = process.env.COMB_TEST_URL || 'http://127.0.0.1:8080';
+    const wait = { timeout: 30000, polling: 150 };
+    const [response] = await Promise.all([
+      page.waitForResponse(labelRoute, { timeout: wait.timeout }),
+      page.waitForEvent('console', {
+        predicate: message => message.type() === 'warning'
+          && message.text().startsWith('Comb: using procedural label.')
+          && message.text().includes('Invalid GLB version or declared length'),
+        timeout: wait.timeout,
+      }),
+      page.goto(new URL('/games/comb/index.html', base).href, { waitUntil: 'domcontentloaded' }),
+    ]);
+    assert.equal(response.status(), 200);
+    await page.waitForFunction(() => {
+      const game = window.__game;
+      if (game?.error) return true;
+      const models = game?.scene.exportRecipe().nodes.filter(node => node.asset && node.id !== 'caustic-pool');
+      return models && new Set(models.map(node => node.asset.id)).size === 11;
+    }, null, wait);
+    const frame = await page.evaluate(() => window.__game.frame);
+    await page.waitForFunction(frame => window.__game.error || window.__game.frame > frame + 2, frame, wait);
+    const state = await page.evaluate(() => {
+      const { renderer, scene, error } = window.__game;
+      const { nodes } = scene.exportRecipe();
+      const label = nodes.find(node => node.id === 'label');
+      const part = scene.parts.find(part => part.name === 'label');
+      return {
+        error, geometry: label.geometry, asset: label.asset,
+        drawn: renderer.partLocations.has(part),
+        registered: scene.parts.every(part => renderer.partLocations.has(part)),
+      };
+    });
+    assert.deepEqual(state, {
+      error: undefined, geometry: 'box', asset: undefined, drawn: true, registered: true,
+    });
+  } finally {
     await browser.close();
   }
 });
