@@ -156,6 +156,7 @@ function install(env, { assets, additions, replacements }) {
 }
 
 export function streamBreakwaterAssets(env) {
+  if (env.frozen) return;
   const controller = new AbortController();
   env.assets.set('breakwater-stream', { dispose: () => controller.abort() });
   requestAnimationFrame(() => {
