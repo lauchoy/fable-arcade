@@ -95,6 +95,16 @@ export async function loadManyHandsAssets(recipe) {
     if (!loaded.has(slug)) continue;
     delete node.geometry;
     delete node.material;
+    if (slug === 'workbench') {
+      // The controller uses the bench's authored depth to place the helper.
+      recipe.nodes.push({
+        id: `${node.id}-model`,
+        parent: node.id,
+        asset: { id: assetIds[slug] },
+        scale: nominal.map(v => 1 / v),
+      });
+      continue;
+    }
     node.asset = { id: assetIds[slug] };
     node.scale = node.scale.map((v, i) => v / nominal[i]);
   }
