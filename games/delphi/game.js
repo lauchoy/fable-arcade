@@ -107,6 +107,7 @@ function streamDelphiAssets(env) {
     env.scene.apply([{ type: 'set-effects', effects: { ambientOcclusion: .07, vignette: 0 } }],
       { expectedRevision: env.scene.revision });
     env.light = { ...env.scene.environment, ...environment };
+    if (!env.renderer.hdr) return;
     const map = await loadStudioMap();
     if (!controller.signal.aborted) env.light = { ...env.light, map };
   }).catch(error => {

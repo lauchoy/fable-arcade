@@ -187,6 +187,37 @@ try {
   await delphi.close();
   console.log(`Delphi asset loader: plays before downloads finish; ${delphiAssets ? 'test exports' : 'fixture GLBs'} stream in, scan moves, markers remain interactive, and a missing scan GLB keeps only its fallback.`);
 
+  const lightsOnly = await browser.newPage();
+  const lightsOnlyErrors = [];
+  await lightsOnly.addInitScript(() => {
+    const getExtension = WebGL2RenderingContext.prototype.getExtension;
+    WebGL2RenderingContext.prototype.getExtension = function (name) {
+      return name === 'EXT_color_buffer_float' ? null : getExtension.call(this, name);
+    };
+  });
+  lightsOnly.on('pageerror', e => lightsOnlyErrors.push(e.message));
+  lightsOnly.on('console', m => { if (m.type() === 'error') lightsOnlyErrors.push(m.text()); });
+  let requestedHdri = false;
+  lightsOnly.on('request', r => { if (r.url().endsWith('/studio-small-09.json')) requestedHdri = true; });
+  await lightsOnly.route('**/games/delphi/assets/*.glb', route => route.fulfill({
+    contentType: 'model/gltf-binary', path: GLB_FILE,
+  }));
+  await lightsOnly.goto(`http://127.0.0.1:${PORT}/games/delphi/index.html`);
+  const frame = await lightsOnly.waitForFunction(() => {
+    const env = window.__arcadeEnv;
+    return env?.assets.size === 3 && env.light?.areaLights?.length && env.frame;
+  });
+  await lightsOnly.waitForFunction(previous => window.__arcadeEnv.frame >= previous + 2, await frame.jsonValue());
+  await lightsOnly.getByRole('group', { name: 'Scan marks' }).getByRole('button', { name: 'Scan collar mark' }).click();
+  assert.deepEqual(await lightsOnly.evaluate(() => {
+    const { renderer, light, state, error } = window.__arcadeEnv;
+    return { hdr: renderer.hdr, map: light.map, scanned: state.scanned.includes(0), error };
+  }), { hdr: false, map: undefined, scanned: true, error: undefined });
+  assert.equal(requestedHdri, false, 'skip the HDRI download when float color buffers are unavailable');
+  assert.deepEqual(lightsOnlyErrors, []);
+  await lightsOnly.close();
+  console.log('Delphi without EXT_color_buffer_float: all models stream, lights-only rendering continues, and the collar scan works.');
+
   // 3. Verify boot() itself on a fixture page: the host game's own game.js is stubbed out and any
   // authored asset placements are stripped from its scene.json, so per-game loaders never affect this check.
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
