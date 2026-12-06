@@ -16,26 +16,36 @@ async function checkPinballAssets(page) {
     assert(shot.asset && shot.hidden && shot.mounted, `${shot.id} mounts as a hidden GLB projectile`);
   }
 
-  const fallback = await page.context().browser().newPage();
-  try {
-    await fallback.route('**/models/Pinball.glb', route => route.fulfill({ status: 404 }));
-    await Promise.all([
-      fallback.waitForEvent('console', {
-        predicate: msg => msg.type() === 'warning' && msg.text().includes('using primitives for Pinball'),
-        timeout: 30000,
-      }),
-      fallback.goto(new URL('?state=area1&t=0', page.url()).href)
-    ]);
-    await fallback.waitForFunction(() => window.__game?.frame > 0);
-    assert(await fallback.evaluate(() => {
-      const e = window.__game;
-      const shot = e.nodes.get('shot-0');
-      return !e.error && shot.geometry && shot.material && !shot.asset
-        && e.scene.parts.some(part => part.name === 'shot-0')
-        && e.nodes.get('floor').asset && e.scene.parts.some(part => part.name.startsWith('floor/'));
-    }), 'a missing Pinball GLB keeps the primitive shot and leaves other GLBs mounted');
-  } finally {
-    await fallback.close();
+  const otherPlacements = await page.evaluate(() => window.__game.recipe.nodes
+    .filter(node => node.asset && !node.id.startsWith('shot-')).map(node => node.id));
+  for (const [mode, response] of [
+    ['missing', { status: 404 }],
+    ['corrupt', { status: 200, contentType: 'model/gltf-binary', body: 'glTF' }]
+  ]) {
+    const fallback = await page.context().browser().newPage();
+    try {
+      await fallback.route('**/models/Pinball.glb', route => route.fulfill(response));
+      await Promise.all([
+        fallback.waitForEvent('console', {
+          predicate: msg => msg.type() === 'warning' && msg.text().includes('using primitives for Pinball'),
+          timeout: 30000,
+        }),
+        fallback.goto(new URL('?state=area1&t=0', page.url()).href)
+      ]);
+      await fallback.waitForFunction(() => window.__game?.frame > 0);
+      assert(await fallback.evaluate(ids => {
+        const e = window.__game;
+        const shot = e.nodes.get('shot-0');
+        return !e.error && shot.geometry && shot.material && !shot.asset
+          && e.scene.parts.some(part => part.name === 'shot-0')
+          && e.nodes.get('floor').asset && e.scene.parts.some(part => part.name.startsWith('floor/'))
+          && ids.every(id => e.nodes.get(id).asset && e.scene.parts.some(part => part.name.startsWith(id + '/')));
+      }, otherPlacements), `a ${mode} Pinball GLB keeps the primitive shot and leaves other GLBs mounted`);
+      const frame = await fallback.evaluate(() => window.__game.frame);
+      await fallback.waitForFunction(frame => !window.__game.error && window.__game.frame > frame, frame);
+    } finally {
+      await fallback.close();
+    }
   }
 }
 
