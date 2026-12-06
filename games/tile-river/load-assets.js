@@ -19,6 +19,7 @@ const AXES = [[1, 0], [0, -1], [-1, 0], [0, 1]];
 const UNIT = [1, 1, 1];
 const HIDDEN = [.0001, .0001, .0001];
 const LINK_SCALE = [.05, .318, .022];
+const VORTEX_WATER = 'Flowing Water · Vortex Core · web';
 const turn = rotation => [0, 0, -Math.sin(rotation * Math.PI / 4), Math.cos(rotation * Math.PI / 4)];
 const position = index => [(index % SIZE - 2) * PITCH, (2 - Math.floor(index / SIZE)) * PITCH, 0];
 const slot = (index, lane) => index * 2 + lane;
@@ -37,6 +38,7 @@ function paint(board, available) {
   const { tiles } = board;
   const trace = traceRiver(board);
   const wet = board.wet ?? trace.wet;
+  const vortexWet = wet.some(({ index }) => tiles[index].type === 'whirlpool');
   const blockedLock = trace.stop?.reason === 'lock' ? trace.stop : null;
   const last = wet.at(-1);
   const lanes = new Map(wet.map(entry => [slot(entry.index, entry.lane), entry]));
@@ -107,7 +109,7 @@ function paint(board, available) {
   place('river-moored-boat', 'boat',
     first ? (curvedStart ? [-2.61, AXES[first.outgoing][1] * .068, .151] : [-2.40, 0, .151]) : [-3.15, 0, .151],
     0, [1.3, 1.3, 1.3]);
-  return { placements, fallbackTiles };
+  return { placements, fallbackTiles, vortexWet };
 }
 
 function boardFromHook(snapshot) {
@@ -161,7 +163,7 @@ async function streamModels(models, assets, signal) {
   }));
 }
 
-function modelScene(recipe, models, assets, placements) {
+function modelScene(recipe, models, assets, { placements, vortexWet }) {
   const nodes = recipe.nodes.filter(node => node.id === 'scene-player');
   const add = ({ model, ...node }) => {
     if (model === 'channel-link') nodes.push({ ...node, geometry: 'flat', material: 'blue',
@@ -186,6 +188,12 @@ function modelScene(recipe, models, assets, placements) {
       ...node, id: 'river-moored-' + node.id, parent: moored.id,
     })));
   }
+  const vortex = models.get('vortex-kit');
+  if (vortex && !vortexWet) {
+    const key = vortex + ':0';
+    const kit = assets.get(key);
+    assets = new Map(assets).set(key, { ...kit, parts: kit.parts.filter(part => part.material.name !== VORTEX_WATER) });
+  }
   return createAgentScene({
     ...recipe, nodes,
     environment: {
@@ -209,6 +217,7 @@ function mountStream(env, recipe, models, assets, readBoard, fallbackBoard, sign
   const available = model => mounted.has(model);
   let scene, rendered = original, lastBoard, mooredPosition, replacing = false, enabled = false, stopped = false;
   let boatTranslation, boatScale;
+  let mountedVortexWet;
 
   // The runtime still owns the procedural scene and the boat's gameplay transforms.
   renderer.updateParts = (parts, options) => {
@@ -226,12 +235,13 @@ function mountStream(env, recipe, models, assets, readBoard, fallbackBoard, sign
     rendered = next;
   }
 
-  function tryMount(board, candidates) {
-    const nextModels = new Map([...mounted, ...candidates]);
+  function tryMount(board, candidates, base = mounted) {
+    const nextModels = new Map([...base, ...candidates]);
+    let paintResult;
     let next;
     try {
-      const { placements } = paint(board, model => nextModels.has(model));
-      next = modelScene(recipe, nextModels, assets, placements);
+      paintResult = paint(board, model => nextModels.has(model));
+      next = modelScene(recipe, nextModels, assets, paintResult);
       install(next);
     } catch {
       // A replacement can throw after publishing new part identities.
@@ -240,6 +250,7 @@ function mountStream(env, recipe, models, assets, readBoard, fallbackBoard, sign
     }
     scene = next;
     mounted = nextModels;
+    mountedVortexWet = paintResult.vortexWet;
     return true;
   }
 
@@ -267,7 +278,14 @@ function mountStream(env, recipe, models, assets, readBoard, fallbackBoard, sign
             if (!available(entry[0]) && !tryMount(board, [entry])) rejected.add(entry[0]);
           }
         }
-        const paintResult = paint(board, available);
+        let paintResult = paint(board, available);
+        if (available('vortex-kit') && paintResult.vortexWet !== mountedVortexWet && !tryMount(board, [])) {
+          rejected.add('vortex-kit');
+          const remaining = new Map(mounted);
+          remaining.delete('vortex-kit');
+          if (!tryMount(board, [], remaining)) throw Error('Could not restore Tile River without the vortex kit');
+          paintResult = paint(board, available);
+        }
         placements = paintResult.placements;
         mooredPosition = placements.get('river-moored-boat').translation;
         lastBoard = snapshot;

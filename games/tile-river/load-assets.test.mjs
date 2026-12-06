@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
-import { startBoard } from './board.js';
+import { playMove, startBoard, suggest, traceRiver } from './board.js';
 
 const origin = process.env.RIVER_TEST_URL || 'http://localhost:8080';
 const url = origin + '/games/tile-river/index.html?seed=2026';
@@ -220,4 +220,39 @@ test('idle 3D frames do not invalidate shadows but board changes and boat moveme
   await page.evaluate(() => window.advanceBoat());
   await page.waitForFunction(({ x, invalidations }) =>
     window.__arcadeEnv.nodes.get('boat').translation[0] > x && window.shadowInvalidations > invalidations, moving);
+});
+
+test('the 3D whirlpool shows water only while the spring reaches it', async t => {
+  const page = await open(t);
+  await page.goto(origin);
+  const level = 3;
+  let board = startBoard(level, 2026), moves = 0;
+  const index = board.tiles.findIndex(tile => tile.type === 'whirlpool');
+  for (;;) {
+    const next = suggest(level, board);
+    assert.ok(next && moves < 25);
+    const advanced = playMove(board, next);
+    if (traceRiver(advanced).wet.some(step => step.index === index)) {
+      assert.deepEqual(next, { kind: 'turn', index });
+      break;
+    }
+    board = advanced;
+    moves++;
+  }
+  await page.evaluate(run => localStorage.setItem('fable-arcade.tile-river.v1.' + Arcade.player().id + '.2026',
+    JSON.stringify(run)), { version: 1, level, moves, hints: 0, elapsed: 0, sailed: false, board });
+  await page.goto(url);
+  const check = wet => page.waitForFunction(({ index, wet }) => {
+    const { renderer } = window.__arcadeEnv ?? {};
+    const parts = renderer?.fitParts.filter(part => part.name.startsWith('river-vortex-kit-0/')) ?? [];
+    return document.querySelector('#tiles').hasAttribute('data-canvas-board')
+      && window.tileRiver.getBoard().cells[index].wet === wet
+      && parts.some(part => part.material.name === 'Cobalt Glaze · web')
+      && parts.some(part => part.material.name === 'Flowing Water · Vortex Core · web') === wet;
+  }, { index, wet });
+  await check(false);
+  await page.locator(`[data-tile="${index}"]`).click();
+  await check(true);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await check(false);
 });
