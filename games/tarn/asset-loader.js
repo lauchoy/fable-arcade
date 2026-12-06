@@ -1,7 +1,7 @@
+import { loadAgentSceneModules } from '../../assets/67js/agent-scene.js';
 import { loadGltf } from '../../assets/67js/gltf.js';
-import { tarn as setupTarn } from './tarn.js';
+import '../../assets/67js/replace-textured-parts.js';
 
-const proceduralField = new WeakMap();
 const VENT_SEAT_SCALE = 1.75 / 1.74;
 
 const PARTS = [
@@ -29,58 +29,88 @@ function place(node, name, translation = node.translation, rotation = [0, 0, 0, 
   return { ...group, translation, rotation, scale: [1, 1, 1], asset: { id: assetId(name) } };
 }
 
-export function tarn(env) {
-  const field = proceduralField.get(env.recipe);
-  if (field) for (const [id, node] of field) {
-    const base = env.base.get(id);
-    base.geometry = node.geometry;
-    if (id === 'dome-glass') {
-      base.translation = node.translation;
-      base.scale = node.scale;
-    }
-  }
-  setupTarn(env);
+export function loadTarnAssets() {
+  return new Map();
 }
 
-export async function loadTarnAssets(recipe, { id, entry, params }) {
-  if (id !== 'tarn') return null;
-  const loaded = await Promise.allSettled(PARTS.map(name =>
-    loadGltf(new URL(`./assets/${name}.glb`, import.meta.url).href)
-  ));
-  const failure = loaded.find(result => result.status === 'rejected');
-  if (failure) {
-    for (const result of loaded) if (result.status === 'fulfilled') result.value.dispose();
-    throw failure.reason;
+function replacement(node, part) {
+  const { id, translation: [x, y, z] } = node;
+  if (part === 'body-shell') {
+    return { ...node, translation: ANCHORS[id], scale: [1, 1, 1],
+      geometry: `asset:${assetId(part).slice(0, 12)}:0:0` };
   }
-  const assets = new Map(PARTS.map((name, i) => [`${assetId(name)}:0`, loaded[i].value]));
-  const shell = assetId('body-shell');
-  proceduralField.set(recipe, new Map(recipe.nodes
-    .filter(node => node.id === 'dome-glass' || node.id.startsWith('spike-'))
-    .map(node => [node.id, node])));
-  recipe.nodes = recipe.nodes.map(node => {
-    const { id, translation: [x, y, z] } = node;
-    if (id === 'body-shell') {
-      // Borrow the imported geometry, not its fixed material, so Tarn's
-      // set-node operation can still switch the finish on the drawn shell.
-      return { ...node, translation: ANCHORS[id], scale: [1, 1, 1], geometry: `asset:${shell.slice(0, 12)}:0:0` };
-    }
+  if (part === 'coil') {
     if (id === 'coil-0') return place(node, 'coil', [0, -0.022, 0]);
-    if (id.startsWith('coil-')) {
-      const { geometry, material, ...group } = node;
-      return group;
-    }
-    if (id.startsWith('spike-')) return { ...place(node, 'spike'), scale: node.scale };
-    if (id.startsWith('vent-')) {
-      return place(node, 'vent', [x * VENT_SEAT_SCALE, y - 0.0225, z * VENT_SEAT_SCALE]);
-    }
-    if (id === 'dial') return place(node, id, ANCHORS[id], [0, 0, -Math.SQRT1_2, Math.SQRT1_2]);
-    if (id === 'floor') return { ...place(node, id, ANCHORS[id]), scale: [5, 1, 4] };
-    if (id === 'studio-backdrop') return { ...place(node, id, ANCHORS[id]), scale: [2, 1, 1] };
-    return Object.hasOwn(ANCHORS, id) ? place(node, id, ANCHORS[id]) : node;
+    const { geometry, material, ...group } = node;
+    return group;
+  }
+  if (part === 'spike') return { ...place(node, part), scale: node.scale };
+  if (part === 'vent') return place(node, part, [x * VENT_SEAT_SCALE, y - 0.0225, z * VENT_SEAT_SCALE]);
+  if (id === 'dial') return place(node, id, ANCHORS[id], [0, 0, -Math.SQRT1_2, Math.SQRT1_2]);
+  if (id === 'floor') return { ...place(node, id, ANCHORS[id]), scale: [5, 1, 4] };
+  if (id === 'studio-backdrop') return { ...place(node, id, ANCHORS[id]), scale: [2, 1, 1] };
+  return place(node, part, ANCHORS[id]);
+}
+
+function swapPart(env, part, model) {
+  const { scene, nodes, base, assets } = env;
+  const placements = [...base.values()]
+    .filter(({ id }) => ['coil', 'spike', 'vent'].includes(part) ? id.startsWith(part + '-') : id === part)
+    .map(original => {
+      const current = nodes.get(original.id);
+      const placed = replacement({ ...current, translation: original.translation }, part);
+      const translation = placed.translation.map((v, i) => v + current.translation[i] - original.translation[i]);
+      return { original, placed, node: { ...placed, translation } };
+    });
+  const ops = placements.flatMap(({ node }) => [
+    { type: 'remove-node', id: node.id },
+    { type: 'add-node', node },
+  ]);
+  const id = assetId(part), key = `${id}:0`;
+  if (part === 'body-shell') ops.unshift({
+    type: 'add-node', node: { id: 'tarn-shell-source', visible: false, asset: { id } },
   });
-  recipe.nodes.push({
-    id: 'tarn-shell-source', parent: null, translation: [0, -20, 0],
-    rotation: [0, 0, 0, 1], scale: [1, 1, 1], visible: false, asset: { id: shell },
+  // Scene transactions resolve asset placements against the original live Map.
+  const revision = scene.revision;
+  assets.set(key, model);
+  try {
+    scene.apply(ops, { expectedRevision: revision });
+    env.renderer.replaceParts(scene.parts);
+  } catch (error) {
+    assets.delete(key);
+    if (scene.revision !== revision) {
+      scene.restoreRevision(revision, { expectedRevision: scene.revision });
+      env.renderer.replaceParts(scene.parts);
+    }
+    throw error;
+  }
+  for (const { original, placed, node } of placements) {
+    original.translation = placed.translation;
+    nodes.set(node.id, node);
+  }
+}
+
+export function streamTarnAssets(env) {
+  const abort = new AbortController();
+  const dispose = env.dispose;
+  env.dispose = () => {
+    abort.abort();
+    window.removeEventListener('pagehide', env.dispose);
+    dispose();
+  };
+  window.addEventListener('pagehide', env.dispose, { once: true });
+
+  return new Promise(resolve => requestAnimationFrame(resolve)).then(() => {
+    if (abort.signal.aborted) return;
+    const modules = loadAgentSceneModules({ nodes: [{ asset: {} }] }).then(() => true, () => false);
+    return Promise.all(PARTS.map(async part => {
+      let model;
+      try {
+        model = await loadGltf(new URL(`./assets/${part}.glb`, import.meta.url).href, { signal: abort.signal });
+        if (await modules && !abort.signal.aborted && model.parts.length) swapPart(env, part, model);
+      } finally {
+        if (env.assets.get(`${assetId(part)}:0`) !== model) model?.dispose();
+      }
+    }).map(request => request.catch(() => {})));
   });
-  return assets;
 }
