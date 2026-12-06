@@ -1,6 +1,7 @@
 import { boot, clamp, quat } from '../shared/scene-runtime.js';
 import { FILM_Z } from '../shared/optics.js';
 import { BLOCKED_MIN, MEDALS, SETTLE_SECONDS, SPECIMENS, START, certificate, measure } from './bench.js';
+import { loadFastLensAssets } from './asset-loader.js';
 
 const ID = 'fast-lens';
 const SOUND_KEY = 'fable-arcade.fast-lens.sound';
@@ -262,7 +263,7 @@ function wireSound() {
 }
 
 let firstControl;
-boot(ID, e => { firstControl = setup(e); }).then(() => {
+boot(ID, e => { firstControl = setup(e); }, loadFastLensAssets).then(() => {
   wireSound();
   $('loading').hidden = true;
   $('bench').inert = false;
