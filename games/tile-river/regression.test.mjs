@@ -91,7 +91,14 @@ test('board hook publishes rendering state and preserves accessible controls ove
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.addInitScript(() => {
     window.boardEvents = [];
-    window.addEventListener('tileriver:board', ({ detail }) => window.boardEvents.push(detail));
+    window.addEventListener('tileriver:board', ({ detail }) => {
+      if (!window.boardEvents.length) {
+        window.initialSvgMode = !document.querySelector('#tiles').hasAttribute('data-canvas-board')
+          && document.querySelector('#stage').parentElement === document.body
+          && getComputedStyle(document.querySelector('[data-tile="10"] svg')).display !== 'none';
+      }
+      window.boardEvents.push(detail);
+    });
   });
   await page.goto(base + '/games/tile-river/index.html?seed=7');
   const grid = page.getByRole('grid', { name: 'The spring' });
@@ -103,6 +110,7 @@ test('board hook publishes rendering state and preserves accessible controls ove
     return {
       snapshot, notified: window.boardEvents.length === 1 && window.boardEvents[0] === snapshot,
       immutable: [snapshot, snapshot.cells, snapshot.cells[0], snapshot.cells[0].wetLanes].every(Object.isFrozen),
+      initialSvgMode: window.initialSvgMode,
     };
   });
   const board = startBoard(0, 7);
@@ -115,7 +123,7 @@ test('board hook publishes rendering state and preserves accessible controls ove
         return { type, rotation, face, wet: wetLanes.length > 0, wetLanes };
       }),
     },
-    notified: true, immutable: true,
+    notified: true, immutable: true, initialSvgMode: true,
   });
 
   if (await grid.getAttribute('data-canvas-board') === null) {
@@ -148,8 +156,13 @@ test('board hook publishes rendering state and preserves accessible controls ove
   assert.equal(snapshots.length, 2, 'a hint is not a board change');
   assert.deepEqual(snapshots[0], initial.snapshot, 'old snapshots do not change');
   assert.deepEqual(snapshots[1].cells[12], { type: 'straight', rotation: 2, face: 0, wet: true, wetLanes: [0] });
+  await tile(14).dispatchEvent('click');
+  await page.getByRole('button', { name: 'Sail boat', exact: true }).dispatchEvent('click');
+  assert.equal(await page.getByRole('button', { name: 'Next wall', exact: true }).isVisible(), true);
+  assert.equal(await page.locator('#boat').isVisible(), false);
   await page.evaluate(() => window.tileRiver.setCanvasBoard(false));
   assert.equal(await tile(12).locator('svg').isVisible(), true);
+  assert.equal(await page.locator('#boat').isVisible(), true);
   await page.evaluate(() => window.tileRiver.setCanvasBoard(true));
   assert.equal(await tile(12).locator('svg').isVisible(), false);
   assert.equal(await grid.locator('#stage').isVisible(), true);

@@ -125,7 +125,7 @@ export function river(e) {
   function resizeBoardCanvas() {
     const { width, height } = grid.getBoundingClientRect();
     if (!width || !height) return;
-    const gap = parseFloat(getComputedStyle(grid).columnGap);
+    const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
     const worldHeight = height * SIZE * TILE_PITCH / (width + gap);
     const distance = worldHeight / (2 * Math.tan(e.recipe.camera.fov * Math.PI / 360));
     e.camera = { ...e.recipe.camera, eye: [0, 0, distance] };
