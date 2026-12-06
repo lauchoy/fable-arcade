@@ -169,41 +169,76 @@ function mountStream(env, recipe, models, assets, readBoard, fallbackBoard, sign
   const svgFallback = document.createElement('style');
   document.head.append(svgFallback);
   signal.addEventListener('abort', () => svgFallback.remove(), { once: true });
-  const available = model => models.has(model);
-  let scene, rendered = original, lastBoard, mooredPosition, loaded = 0, enabled = false, stopped = false;
+  let mounted = new Map();
+  const rejected = new Set();
+  const available = model => mounted.has(model);
+  let scene, rendered = original, lastBoard, mooredPosition, replacing = false, enabled = false, stopped = false;
 
   // The runtime still owns the procedural scene and the boat's gameplay transforms.
   renderer.updateParts = (parts, options) => {
-    if (parts !== original.parts || rendered === original) updateParts(parts, options);
+    if (replacing || rendered === original || parts !== original.parts) updateParts(parts, options);
   };
-  renderer.render = options => {
-    if (stopped || !CORE.every(available)) return render(options);
-    const api = window.tileRiver;
-    const snapshot = readBoard() ?? api?.getBoard();
-    const rebuild = loaded !== models.size;
-    const changed = rebuild || lastBoard !== snapshot;
+
+  function install(next) {
+    renderer.requireShaderFeatures(next.parts);
+    replacing = true;
     try {
+      renderer.replaceParts(next.parts);
+    } finally {
+      replacing = false;
+    }
+    rendered = next;
+  }
+
+  function tryMount(board, candidates) {
+    const nextModels = new Map([...mounted, ...candidates]);
+    let next;
+    try {
+      const { placements } = paint(board, model => nextModels.has(model));
+      next = modelScene(recipe, nextModels, assets, placements);
+      install(next);
+    } catch {
+      // A replacement can throw after publishing new part identities.
+      if (next) install(rendered);
+      return false;
+    }
+    scene = next;
+    mounted = nextModels;
+    return true;
+  }
+
+  renderer.render = options => {
+    if (stopped || !CORE.every(model => models.has(model))) return render(options);
+    const api = window.tileRiver;
+    try {
+      if (api && enabled && !canvas.parentElement?.hasAttribute('data-canvas-board')) {
+        if (rendered !== original) install(original);
+        return render(options);
+      }
+      const snapshot = readBoard() ?? api?.getBoard();
+      const pending = [...models].filter(([model]) => !available(model) && !rejected.has(model));
+      const changed = pending.length > 0 || lastBoard !== snapshot;
       let placements;
       if (changed) {
         const board = boardFromHook(snapshot) ?? fallbackBoard;
+        if (pending.length && !tryMount(board, pending)) {
+          const core = pending.filter(([model]) => CORE.includes(model));
+          if (core.length && !tryMount(board, core)) {
+            stopped = true;
+            return render(options);
+          }
+          for (const entry of pending) {
+            if (!available(entry[0]) && !tryMount(board, [entry])) rejected.add(entry[0]);
+          }
+        }
         const paintResult = paint(board, available);
         placements = paintResult.placements;
         mooredPosition = placements.get('river-moored-boat').translation;
         lastBoard = snapshot;
-        if (rebuild) {
-          scene = modelScene(recipe, models, assets, placements);
-          loaded = models.size;
-        }
         const selectors = [...paintResult.fallbackTiles].map(index => `#tiles[data-canvas-board] button[data-tile="${index}"] svg`);
         svgFallback.textContent = selectors.length ? selectors.join(',') + '{display:block;background:var(--sand)}' : '';
       }
-      const canvasMode = canvas.parentElement?.hasAttribute('data-canvas-board');
-      const active = !api || canvasMode || !enabled ? scene : original;
-      if (active !== rendered) {
-        renderer.requireShaderFeatures(active.parts);
-        renderer.replaceParts(active.parts);
-        rendered = active;
-      }
+      if (scene !== rendered) install(scene);
       const ops = [...(placements?.values() ?? [])].filter(({ model }) => available(model) || model === 'channel-link')
         .map(({ id, model, translation, rotation, scale }) => ({
           type: 'set-node', id, rotation,
@@ -217,7 +252,6 @@ function mountStream(env, recipe, models, assets, readBoard, fallbackBoard, sign
         scale: boat.scale[0] > .01 ? HIDDEN : [1.3, 1.3, 1.3],
       });
       for (let i = 0; i < ops.length; i += 256) scene.apply(ops.slice(i, i + 256), { expectedRevision: scene.revision });
-      if (active === original) return render(options);
       updateParts(scene.parts);
       if (!enabled && api) {
         api.setCanvasBoard(true);
@@ -230,8 +264,7 @@ function mountStream(env, recipe, models, assets, readBoard, fallbackBoard, sign
     } catch {
       stopped = true;
       api?.setCanvasBoard(false);
-      renderer.replaceParts(original.parts);
-      rendered = original;
+      install(original);
       return render(options);
     }
   };

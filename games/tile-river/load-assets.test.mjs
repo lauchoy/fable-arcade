@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { startBoard } from './board.js';
@@ -59,6 +60,71 @@ for (const failure of ['bad manifest', 'missing core model']) {
     assert.match(await page.locator('[data-tile="12"]').getAttribute('aria-label'), /wet path/i);
     assert.equal(await canvasMode(page), null);
     assert.equal(await page.locator('[data-tile="12"] svg').isVisible(), true);
+    assert.equal(await page.evaluate(() => window.__arcadeEnv.error), undefined);
+  });
+}
+
+for (const failure of ['decode error', 'mount throw']) {
+  test(failure + ' leaves only the failed bridge procedural and keeps rendering', async t => {
+    const page = await open(t);
+    await page.goto(origin);
+    const board = startBoard(1, 2026);
+    await page.evaluate(board => localStorage.setItem('fable-arcade.tile-river.v1.' + Arcade.player().id + '.2026',
+      JSON.stringify({ version: 1, level: 1, moves: 0, hints: 0, elapsed: 0, sailed: false, board })), board);
+    const corrupt = Buffer.from('Not a GLB');
+    const digest = createHash('sha256').update(corrupt).digest('hex');
+    if (failure === 'decode error') {
+      await page.route('**/manifest.json', async route => {
+        const response = await route.fetch();
+        const manifest = await response.json();
+        manifest.models.bridge = digest;
+        await route.fulfill({ response, json: manifest });
+      });
+    }
+    const release = Promise.withResolvers();
+    t.after(release.resolve);
+    await page.route('**/bridge.glb', async route => {
+      await release.promise;
+      if (failure === 'decode error') await route.fulfill({ body: corrupt, contentType: 'model/gltf-binary' });
+      else await route.continue();
+    });
+    await page.goto(url);
+    await page.locator('#loading').waitFor({ state: 'hidden' });
+    await page.locator('#tiles[data-canvas-board]').waitFor();
+    const baseline = await page.evaluate(inject => {
+      const { frame, renderer } = window.__arcadeEnv;
+      if (inject) {
+        const replace = renderer.replaceParts;
+        renderer.replaceParts = function(parts, options) {
+          const result = replace.call(this, parts, options);
+          if (parts.some(part => part.name.startsWith('river-bridge-0/'))) {
+            window.bridgeMountThrewAt = window.__arcadeEnv.frame;
+            throw new Error('Bridge replacement failed after changing part identities');
+          }
+          return result;
+        };
+      }
+      return frame;
+    }, failure === 'mount throw');
+    const response = page.waitForResponse(response => response.url().endsWith('/bridge.glb'));
+    release.resolve();
+    const received = await response;
+    assert.equal(received.status(), 200);
+    assert.equal(await received.finished(), null);
+    if (failure === 'mount throw') await page.waitForFunction(() => window.bridgeMountThrewAt > 0);
+    await page.waitForFunction(frame => window.__arcadeEnv.frame >
+      Math.max(frame, window.bridgeMountThrewAt ?? 0) + 3, baseline);
+    assert.notEqual(await canvasMode(page), null);
+    assert.equal(await page.evaluate(() => window.__arcadeEnv.renderer.fitParts
+      .some(part => part.name.startsWith('river-bridge-0/'))), false);
+    assert.equal(await page.locator('[data-tile="12"] svg').isVisible(), true);
+    const neighbor = page.locator('[data-tile="10"]');
+    assert.equal(await neighbor.locator('svg').isVisible(), false);
+    const before = await neighbor.getAttribute('aria-label');
+    await neighbor.click();
+    assert.notEqual(await neighbor.getAttribute('aria-label'), before);
+    const frame = await page.evaluate(() => window.__arcadeEnv.frame);
+    await page.waitForFunction(frame => window.__arcadeEnv.frame > frame + 3, frame);
     assert.equal(await page.evaluate(() => window.__arcadeEnv.error), undefined);
   });
 }
