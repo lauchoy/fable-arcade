@@ -111,7 +111,7 @@ def mesh_templates(scene, parts):
     return source, templates
 
 
-def bake(scene, objects):
+def bake(scene, objects, size, shaft=None):
     select(objects)
     for obj in objects:
         layer = obj.data.uv_layers.new(name=ATLAS, do_init=False)
@@ -121,6 +121,20 @@ def bake(scene, objects):
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(island_margin=.012)
     bpy.ops.object.mode_set(mode="OBJECT")
+    if shaft is not None:
+        mesh = shaft.data
+        scan = mesh.uv_layers["DelphiScan"].uv
+        atlas = mesh.uv_layers[ATLAS].uv
+        for face in mesh.polygons:
+            levels = {mesh.vertices[i].co.z for i in face.vertices}
+            cap_offset = (3 if face.normal.z > 0 else 4) if len(levels) == 1 else 0
+            for loop in face.loop_indices:
+                u, v = scan[loop].vector
+                atlas[loop].vector = (u + cap_offset, v)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.uv.average_islands_scale()
+        bpy.ops.uv.pack_islands(rotate=False, margin_method="FRACTION", margin=.012)
+        bpy.ops.object.mode_set(mode="OBJECT")
 
     source = {mat for obj in objects for mat in obj.data.materials}
     # Use the near-surface finish for view-driven controls that cannot survive baking.
@@ -141,7 +155,7 @@ def bake(scene, objects):
     scene.render.bake.margin = 4
     images = {}
     for channel in ("Normal", "Base Color", "Roughness"):
-        image = bpy.data.images.new(f"Delphi · {channel}", SIZE, SIZE, alpha=False)
+        image = bpy.data.images.new(f"Delphi · {channel}", size, size, alpha=False)
         if channel != "Base Color":
             image.colorspace_settings.name = "Non-Color"
         targets = []
@@ -169,7 +183,11 @@ def bake(scene, objects):
                     tree.links.new(baked, emission.inputs["Color"])
                 else:
                     value = socket.default_value
-                    emission.inputs["Color"].default_value = (value, value, value, 1) if channel == "Roughness" else value
+                    if channel == "Roughness":
+                        value = (value, value, value, 1)
+                    elif mat["Delphi scene material id"] == "gold":
+                        value = (*value[:2], value[2] * .86, value[3])
+                    emission.inputs["Color"].default_value = value
                 surfaces.append((tree, surface, surface.links[0].from_socket, emission))
                 tree.links.new(emission.outputs[0], surface)
             targets.append((nodes, nodes.new("ShaderNodeTexImage")))
@@ -189,25 +207,29 @@ def bake(scene, objects):
     return images
 
 
-def pbr_materials(images):
+def pbr_materials(images, column_images):
     output = {}
-    for metal, name in ((False, "Delphi · mineral finishes"), (True, "Delphi · polished gold")):
+    for key, name, maps, normal_strength in (
+            (False, "Delphi · mineral finishes", images, .31),
+            (True, "Delphi · polished gold", images, .50),
+            ("column", "Delphi · column marble", column_images, .31)):
+        metal = key is True
         mat = bpy.data.materials.new(name)
         mat.use_nodes = True
         tree = mat.node_tree
         shader = tree.nodes.get("Principled BSDF")
         shader.inputs["Metallic"].default_value = float(metal)
-        for channel, image in images.items():
+        for channel, image in maps.items():
             tex = tree.nodes.new("ShaderNodeTexImage")
             tex.image = image
             value = tex.outputs["Color"]
             if channel == "Normal":
                 normal = tree.nodes.new("ShaderNodeNormalMap")
-                normal.inputs["Strength"].default_value = .50 if metal else .31
+                normal.inputs["Strength"].default_value = normal_strength
                 tree.links.new(value, normal.inputs["Color"])
                 value = normal.outputs["Normal"]
             tree.links.new(value, shader.inputs[channel])
-        output[metal] = mat
+        output[key] = mat
     inlay = bpy.data.materials.new("Delphi · polished cream ivory")
     inlay.use_nodes = True
     shader = inlay.node_tree.nodes.get("Principled BSDF")
@@ -342,7 +364,7 @@ def verify_studio(gltf):
             children = [gltf["nodes"][idx] for idx in root["children"]]
             copies.append(sorted(node["mesh"] for node in children))
         assert copies[0] and copies[0] == copies[1], copies
-    assert len(gltf["images"]) == 3
+    assert len(gltf["images"]) == 6
     assert all(image["mimeType"] == "image/webp" for image in gltf["images"])
     for material in gltf["materials"]:
         pbr = material["pbrMetallicRoughness"]
@@ -374,11 +396,17 @@ def main():
     source, templates = mesh_templates(scene, parts)
     static = list(layout(recipe))
     surfaces = [obj for key in dict.fromkeys(key for key, _, _ in static) for obj in templates[key]]
-    materials = pbr_materials(bake(scene, surfaces))
+    columns = [obj for key in ("column", "capital") for obj in templates[key]]
+    shaft = next(obj for obj in templates["column"] if obj.name.startswith("Tapered shaft"))
+    materials = pbr_materials(bake(scene, [obj for obj in surfaces if obj not in columns], SIZE),
+                              bake(scene, columns, 1024, shaft=shaft))
     for obj in surfaces:
         for i, material in enumerate(obj.data.materials):
-            key = "inlay" if material.get("Delphi kit variant") == "Polished ivory inlay" else (
-                material["Delphi scene material id"] == "gold")
+            if obj in columns:
+                key = "column"
+            else:
+                key = "inlay" if material.get("Delphi kit variant") == "Polished ivory inlay" else (
+                    material["Delphi scene material id"] == "gold")
             obj.data.materials[i] = materials[key]
             if key == "inlay":
                 obj.location.y -= .023

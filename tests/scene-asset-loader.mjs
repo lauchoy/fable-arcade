@@ -164,6 +164,8 @@ try {
     const marker = env.point('mark-0');
     const gold = env.scene.parts.find(({ name, material }) => name.startsWith('studio-art/')
       && material.metallic === 1 && material.map)?.material;
+    const columns = env.scene.parts.filter(({ name, material }) => name.startsWith('studio-art/')
+      && material.map?.image.width === 1024);
     env.hide('mark-0');
     return {
       assets: env.assets.size,
@@ -174,6 +176,7 @@ try {
       hasPrototype: env.nodes.has('head'),
       goldAtlases: gold && [gold.map, gold.metallicRoughnessMap, gold.normalMap]
         .map(({ image, colorSpace }) => [image.width, image.height, colorSpace]),
+      columnAtlases: columns.map(({ material: { map } }) => [map.image.height, map.colorSpace]),
       studioLighting: env.renderer.activeMap === env.light?.map && {
         size: [env.light.map.width, env.light.map.height],
         viewTransform: env.renderer.viewTransform,
@@ -191,6 +194,8 @@ try {
   if (delphiAssets) {
     assert.deepEqual(mounted.goldAtlases, [[2048, 2048, 'srgb'], [2048, 2048, 'linear'], [2048, 2048, 'linear']],
       'gold remains fully metallic and uses baked albedo, roughness and normal atlases');
+    assert.equal(mounted.columnAtlases.length, 10, 'both columns and capitals use the dedicated atlas');
+    assert(mounted.columnAtlases.every(([height, colorSpace]) => height === 1024 && colorSpace === 'srgb'));
   }
   await delphi.close();
   console.log(`Delphi asset loader: plays before downloads finish; ${delphiAssets ? 'test exports' : 'fixture GLBs'} stream in, scan moves, markers remain interactive, and a missing scan GLB keeps only its fallback.`);
