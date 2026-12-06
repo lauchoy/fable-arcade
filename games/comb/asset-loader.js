@@ -211,6 +211,50 @@ function economizeModel(asset, part) {
   }) };
 }
 
+function rebindRegisteredParts(renderer, parts) {
+  const registered = new Map([...renderer.partLocations].map(([part, location]) => [part.name, [part, location]]));
+  // A failed replacement leaves the old GPU buffers intact. Reuse them for the equivalent restored parts.
+  for (const part of parts) {
+    if (renderer.partLocations.has(part)) continue;
+    const [previous, location] = registered.get(part.name);
+    location.batch.parts[location.index] = part;
+    location.geometry = part.geometry;
+    renderer.partLocations.delete(previous);
+    renderer.partLocations.set(part, location);
+  }
+  renderer.fitParts = parts;
+}
+
+function recoverCombModels(env, recipe, checkpoint) {
+  const { assets, scene, renderer } = env;
+  const groups = new Map();
+  for (const node of recipe.nodes) {
+    if (!node.asset) continue;
+    const { id } = node.asset;
+    if (!groups.has(id)) groups.set(id, { asset: assets.get(id + ':0'), nodes: [] });
+    groups.get(id).nodes.push(node.id);
+  }
+  try {
+    replaceNodes(env, [...groups.values()].flatMap(({ nodes }) => nodes.map(id => env.nodes.get(id))));
+    renderer.replaceParts(scene.parts);
+  } catch (error) {
+    scene.restore(checkpoint, { expectedRevision: scene.revision });
+    rebindRegisteredParts(renderer, scene.parts);
+    console.warn('Comb: kept the last registered models after allocation failed.', error);
+    return;
+  }
+  for (const [id, { asset, nodes }] of groups) {
+    const key = id + ':0';
+    assets.delete(key);
+    try {
+      mountModel(env, id, asset, nodes, partFor(env.nodes.get(nodes[0])));
+    } catch (error) {
+      asset.dispose?.();
+      console.warn(`Comb: using procedural ${nodes[0]} after downgrade rollback.`, error);
+    }
+  }
+}
+
 export async function economizeCombScene(env) {
   await import('../../assets/67js/replace-textured-parts.js');
   const recipe = env.scene.exportRecipe();
@@ -255,7 +299,11 @@ export async function economizeCombScene(env) {
     for (const [key, asset] of originalAssets) env.assets.set(key, asset);
     if (scene.revision !== revision) {
       scene.restore(checkpoint, { expectedRevision: scene.revision });
-      if (scene.parts.some(part => !renderer.partLocations.has(part))) renderer.replaceParts(scene.parts);
+      try {
+        renderer.replaceParts(scene.parts);
+      } catch {
+        recoverCombModels(env, recipe, checkpoint);
+      }
     }
     if (renderer.pixelRatio !== ratio) {
       renderer.pixelRatio = ratio;
@@ -295,7 +343,7 @@ function mountModel(env, id, asset, placements, part) {
     env.assets.delete(key);
     if (env.scene.revision !== revision) {
       replaceNodes(env, original);
-      env.renderer.replaceParts(env.scene.parts);
+      rebindRegisteredParts(env.renderer, env.scene.parts);
     }
     throw error;
   }

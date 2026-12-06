@@ -181,6 +181,41 @@ test('Comb keeps its polished scene and frame loop when a downgrade fails', asyn
     assert.equal(rollback.glassSheen, true);
     assert.equal(rollback.restored, true);
     assert.equal(rollback.registered, true);
+    const recovery = await page.evaluate(async () => {
+      const { economizeCombScene } = await import('/games/comb/asset-loader.js');
+      const game = window.__game;
+      const { renderer, scene } = game;
+      const { context } = renderer;
+      const replaceParts = renderer.replaceParts;
+      const getError = context.getError;
+      let failed = 0;
+      renderer.replaceParts = function (parts) {
+        const reject = failed < 2 || parts.some(part => part.name === 'floor/0');
+        if (reject) context.getError = () => context.OUT_OF_MEMORY;
+        try { return replaceParts.call(this, parts); }
+        catch (error) { failed++; throw error; }
+        finally { context.getError = getError; }
+      };
+      let failure;
+      try { await economizeCombScene(game); }
+      catch (error) { failure = error.message; }
+      finally { renderer.replaceParts = replaceParts; }
+      const floor = scene.exportRecipe().nodes.find(node => node.id === 'floor');
+      return {
+        failed, failure, floor: floor.geometry,
+        honey: scene.parts.some(part => part.name === 'fill/0'),
+        registered: scene.parts.every(part => renderer.partLocations.has(part)),
+        frame: game.frame,
+      };
+    });
+    assert.equal(recovery.failed, 3);
+    assert.match(recovery.failure, /^WebGL replacement allocation failed/);
+    assert.equal(recovery.floor, 'box');
+    assert.equal(recovery.honey, true);
+    assert.equal(recovery.registered, true);
+    await page.getByRole('button', { name: 'Right →', exact: true }).press('Enter');
+    await page.waitForFunction(frame => window.__game.error || window.__game.frame > frame + 2, recovery.frame, wait);
+    assert.equal(await page.evaluate(() => window.__game.error), undefined);
     const economical = await page.evaluate(async () => {
       const { economizeCombScene } = await import('/games/comb/asset-loader.js');
       await economizeCombScene(window.__game);
