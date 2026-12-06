@@ -5,14 +5,51 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="../../assets/favicon.svg">
 <link rel="stylesheet" href="../shared/scene.css">
-<title>cork-gallery - The Thirteen</title>
+<link rel="stylesheet" href="./gallery.css">
+<title>The Cork Gallery - The Thirteen</title>
 </head>
-<body>
-<canvas id="stage" aria-label="Interactive 3D game"></canvas>
-<header class="hud"><div class="eyebrow">THE THIRTEEN / 67.JS</div><h1 id="title"></h1><p id="hint"></p></header>
-<section class="dock" aria-label="Game controls"><div id="status" role="status"></div><div id="controls"></div><div id="details"></div></section>
-<nav class="tools" aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Restart</button><button id="sound" type="button">Enable sound</button></nav>
-<section id="end" hidden aria-label="Game result"><div class="end-card"><div class="eyebrow">PROGRESS SAVED</div><h2>Game cleared</h2><p id="end-score"></p><button id="again" type="button">Play again</button><button id="exit" type="button">Back to all games</button></div></section>
+<body class="gallery">
+<header class="marquee">
+  <div class="identity"><div class="eyebrow">THE THIRTEEN <span>✦</span> STALL 09</div><h1 id="title">The Cork Gallery</h1></div>
+  <nav class="menu" aria-label="Game menu"><button id="back" type="button">All games</button><button id="restart" type="button">Restart</button><button id="sound" type="button">Enable sound</button></nav>
+</header>
+<main class="cabinet">
+  <div class="board">
+    <div><div class="eyebrow stall-sign">BRASS &amp; CORK</div><strong id="station">Practice</strong></div>
+    <div><div class="eyebrow">PLATES</div><strong id="plates">—</strong></div>
+    <div><div class="eyebrow">CORKS</div><strong id="corks">∞</strong></div>
+    <div><div class="eyebrow">POINTS</div><strong id="points">—</strong></div>
+  </div>
+  <div class="range-view">
+    <canvas id="stage" tabindex="0" aria-label="Cork Gallery aiming area" aria-describedby="hint"></canvas>
+    <div id="reticle" class="reticle" aria-hidden="true"></div>
+    <div id="drop-guide" class="drop-guide" aria-hidden="true"></div>
+    <div id="cork-flight" class="cork-flight" hidden aria-hidden="true"></div>
+    <div id="impact" class="impact" hidden aria-hidden="true"></div>
+    <div class="range-label" id="range-tag">NO SCORE</div>
+    <section id="round-card" class="round-card" hidden aria-labelledby="round-heading">
+      <div class="eyebrow" id="round-kicker"></div>
+      <h2 id="round-heading"></h2>
+      <p id="round-message"></p>
+      <button id="continue-round" class="action" type="button"></button>
+    </section>
+  </div>
+  <section class="console" aria-label="Game controls">
+    <div class="readout"><div id="status" role="status">Practice: try the single plate.</div><p id="hint"></p></div>
+    <div id="controls"><button id="fire" class="action" type="button">Fire</button><button id="start-rounds" type="button">Start scored run</button></div>
+  </section>
+  <section class="prize-shelf" aria-label="Prize shelf">
+    <div><div class="eyebrow">PRIZE SHELF</div><strong id="cabinet-record">Optional goals</strong></div>
+    <div class="prize" id="ribbon"><span aria-hidden="true">✦</span><div><strong>Blue ribbon</strong><small>75% accuracy · 3 streak</small></div></div>
+    <div class="prize" id="rosette"><span aria-hidden="true">✷</span><div><strong>Brass rosette</strong><small>90% accuracy · 5 streak</small></div></div>
+  </section>
+</main>
+<section id="end" hidden role="dialog" aria-modal="true" aria-labelledby="end-heading">
+  <div class="end-card"><div class="eyebrow">BRASS &amp; CORK / SCORE TICKET</div><h2 id="end-heading">Game cleared</h2>
+    <div class="score-ticket"><p id="end-score"></p><p id="end-stats"></p></div><p id="end-prize"></p>
+    <div class="end-actions"><button id="again" class="action" type="button">Play again</button><button id="exit" type="button">All games</button></div>
+  </div>
+</section>
 <div id="loading" role="status">Loading the 3D scene.</div>
 <script src="../../assets/sdk.js"></script>
 <script src="../../assets/manifest.js"></script>

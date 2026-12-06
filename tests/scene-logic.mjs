@@ -3,6 +3,8 @@ import { testPinball } from '../games/under-the-glass/range.test.mjs';
 import { WALLS, startBoard, traceRiver, suggest, playMove, readRun } from '../games/tile-river/board.js';
 import { moveCircle, circleBlocked, segmentBox } from '../games/shared/worlds.js';
 import { optics } from '../games/shared/optics.js';
+import '../games/breakwater/operation.test.mjs';
+import { ROUNDS, advanceRange, aimFor, createRange, launch, prizeFor, runStats, startRound } from '../games/cork-gallery/range.js';
 import { aimPour, CLEAN_LIMIT, inMouth, landing, newPour, RECIPES, recipeRecord, tickPour } from '../games/comb/pour.js';
 import {
   DELPHI_TRAILS,
@@ -68,6 +70,67 @@ assert.equal(segmentBox([-3, 1, 5], [3, 1, 5], wall), null);
 assert(optics(0.5, 0.78).inside, 'the known focus setting reaches the focal mark');
 assert.equal(optics(0.5, 0.78).rays.length, 13);
 assert(optics(0.5, 0.95).live < optics(0.5, 0).live, 'the iris blocks outer rays');
+const range = createRange();
+const muzzle = [0, 2.25, 8.8];
+const targets = () => [
+  { id: 0, center: [-2, 1.35, 0], points: 100 },
+  { id: 1, center: [1, 2.45, -0.9], travel: 0.31, points: 145 },
+  { id: 2, center: [2, 3.55, -1.8], points: 190 },
+];
+function resolveCork(s, point) {
+  assert(launch(s, muzzle, point));
+  assert(!launch(s, muzzle, point), 'a shot in flight blocks the trigger');
+  let impact;
+  for (let step = 0; step < 6 && !impact; step++) impact = advanceRange(s, 0.1);
+  assert(impact, 'every shot resolves');
+  return impact;
+}
+const land = target => resolveCork(range, aimFor(muzzle, target, range.roundTime));
+const miss = () => resolveCork(range, [-8, 6, 0]);
+range.targets = targets().slice(0, 1);
+assert(land(range.targets[0]).hit);
+assert.deepEqual(runStats(range), { accuracy: 0, streak: 0, score: 0 });
+startRound(range, 0, targets());
+assert(land(range.targets[0]).hit);
+assert.equal(range.combo, 1);
+assert(!miss().hit);
+assert.equal(range.combo, 0);
+assert(land(range.targets[1]).hit, 'a stepped shot must intercept the moving plate at the actual crossing time');
+assert.equal(range.combo, 1);
+assert.equal(range.score, 265);
+assert(land(range.targets[2]).hit);
+assert.equal(range.phase, 'break');
+assert(!launch(range, muzzle, [-8, 6, 0]));
+const clearedScore = range.score;
+const clearedStats = { fired: range.fired, hits: range.hits, streak: range.bestStreak };
+startRound(range, 1, targets());
+assert(land(range.targets[0]).hit);
+while (range.corks > 1) miss();
+assert(launch(range, muzzle, aimFor(muzzle, range.targets[1], range.roundTime)));
+assert.equal(range.phase, 'round', 'the final cork must land before a loss');
+assert.equal(range.corks, 0);
+while (range.shot) advanceRange(range, 0.1);
+assert.equal(range.phase, 'lost');
+assert.equal(range.combo, 1, 'the last cork hit without clearing all plates');
+startRound(range, 1, targets());
+assert.equal(range.combo, 0, 'a failed round cannot carry its streak into a retry');
+assert.deepEqual({ fired: range.fired, hits: range.hits, streak: range.bestStreak }, clearedStats);
+assert.equal(range.score, clearedScore);
+assert.equal(range.retries, 1);
+assert.equal(range.corks, ROUNDS[1].supply);
+assert(land(range.targets[0]).hit);
+assert.equal(range.score, clearedScore + 110, 'the first retry hit earns a one-hit bonus');
+for (const target of range.targets.slice(1)) assert(land(target).hit);
+startRound(range, 2, targets());
+for (const target of range.targets.slice(0, 2)) assert(land(target).hit);
+while (range.corks > 1) miss();
+assert(land(range.targets[2]).hit);
+assert.equal(range.phase, 'won', 'clearing the last plate with the last cork wins');
+assert.equal(range.roundScores.length, 3);
+assert.equal(prizeFor({ accuracy: 90, streak: 5 }, 0), 2);
+assert.equal(prizeFor({ accuracy: 75, streak: 3 }, 0), 1);
+assert.equal(prizeFor({ accuracy: 100, streak: 15 }, 1), 0);
+console.log('Cork Gallery logic passed: practice isolation, swept plate hits, streak reset, retry rollback, last-cork win and prizes.');
 
 const [clover, orange, buckwheat] = RECIPES;
 assert(clover.opening > orange.opening && orange.opening > buckwheat.opening);

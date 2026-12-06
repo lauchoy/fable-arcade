@@ -88,8 +88,8 @@
       logline: 'A cut-crystal glass holds amber liquid and one clear ice sphere. Move the light. Caustics move across the stone.',
       prompt: 'Four views. Sharp facets. Spectra at the cut edges. Condensation on the glass.',
       tech: '67.js WebGL2, refractive glass, four views',
-      controls: 'Use the light slider or arrow keys. Press Space to turn the ice. Press 1 to 4 for views.',
-      goal: 'Match the three light marks.',
+      controls: 'Use the slider or arrow keys to aim. Turn the ice with Space. Press 1 to 4 for views.',
+      goal: 'Match the light and ice to save three settings.',
       palette: { bg: '#11100e', ink: '#efe7d6', accent: '#c98a35', accent2: '#8ba9bb' }
     },
     {
@@ -98,8 +98,8 @@
       logline: 'A cork gun fires at three rows of targets. The corks drop with distance. Each plate falls when you hit it.',
       prompt: 'Three rounds. You get more points for far targets and ricochets. A flip counter shows the score. Bulbs light on the prize shelf.',
       tech: '67.js WebGL2, cork ballistics, moving plates',
-      controls: 'Move the pointer to aim. Click to fire.',
-      goal: 'Hit all fifteen plates.',
+      controls: 'Click to shoot, or use arrows and Space. On touch, aim then tap Fire.',
+      goal: 'Clear three rounds before you run out of corks.',
       palette: { bg: '#22253f', ink: '#f6e6c8', accent: '#e8a13c', accent2: '#c9534c' }
     },
     {
