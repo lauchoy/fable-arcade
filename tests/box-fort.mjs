@@ -179,6 +179,7 @@ export async function playBoxFort(browser, base, shots) {
           x === closedX && y > closedY && z < closedZ;
       });
       await photograph('09-tower-cleared');
+      await moveTo(3.75, -23.3);
       await moveTo(0, -30.1, { next: true });
       await page.getByRole('heading', { name: 'Biscuits secured!' }).waitFor();
       assert.equal((await read()).phase, 'won');
