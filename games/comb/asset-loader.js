@@ -1,3 +1,4 @@
+import { loadAgentSceneModules } from '../../assets/67js/agent-scene.js';
 import { loadGltf } from '../../assets/67js/gltf.js';
 
 const partsByNode = new Map(Object.entries({
@@ -12,6 +13,13 @@ const partsByNode = new Map(Object.entries({
   dipper: 'dipper',
 }));
 const smallParts = new Set(['bead', 'thread', 'spill']);
+const glassParts = new Set(['jar', 'bead']);
+const economicalGlass = { transmission: 0, alphaMode: 'blend', opacity: 0.12, roughness: 0.08 };
+const economicalEffects = { ambientOcclusion: 0, bloom: { strength: 0 } };
+
+export function useEconomicalCombRendering() {
+  return matchMedia('(pointer: coarse)').matches;
+}
 
 function partFor(node) {
   if (/^bead-\d+$/.test(node.id)) return 'bead';
@@ -39,33 +47,149 @@ function alignDipper(model, node) {
   }) };
 }
 
-export async function loadCombAssets(recipe) {
-  const placements = recipe.nodes.map(node => [node, partFor(node)]).filter(([, part]) => part);
-  const parts = [...new Set(placements.map(([, part]) => part))];
-  const results = await Promise.allSettled(parts.map(async part => {
-    const model = await loadGltf(new URL(`./assets/${part}.glb`, import.meta.url), { maxBytes: 1024 * 1024 });
-    let asset = model;
-    if (part === 'dipper') asset = alignDipper(model, placements.find(([, name]) => name === part)[0]);
-    else if (smallParts.has(part)) {
-      asset = { ...model, parts: model.parts.map(mesh => ({ ...mesh, castShadow: false })) };
+export function prepareCombAssets(recipe) {
+  Object.assign(recipe.materials.find(material => material.id === 'liquid'), {
+    tag: 'surface', transmission: 0,
+  });
+  if (useEconomicalCombRendering()) {
+    delete recipe.environment.areaLights;
+    recipe.effects.ambientOcclusion = economicalEffects.ambientOcclusion;
+    Object.assign(recipe.effects.bloom, economicalEffects.bloom);
+    Object.assign(recipe.materials.find(material => material.id === 'glass'), economicalGlass, { tag: 'surface' });
+    for (const node of recipe.nodes) if (node.geometry) node.castShadow = false;
+  }
+  return new Map();
+}
+
+function styleModel(model, part, node, economical) {
+  const aligned = part === 'dipper' ? alignDipper(model, node) : model;
+  const asset = { ...aligned, parts: aligned.parts.map(mesh => {
+    const material = { ...mesh.material };
+    if (glassParts.has(part)) {
+      Object.assign(material, { transmission: 1, thickness: 0.01, roughness: 0.05, ior: 1.5 });
+    } else if (part === 'fill') {
+      Object.assign(material, {
+        transmission: 0, alphaMode: 'opaque', roughness: 0.19,
+        clearcoat: 0.55, clearcoatRoughness: 0.11,
+      });
     }
-    return [`${assetId(part)}:0`, asset];
-  }));
-  const assets = new Map(results.filter(result => result.status === 'fulfilled').map(result => result.value));
-  const failure = results.find(result => result.status === 'rejected');
-  if (failure) {
-    for (const model of assets.values()) model.dispose();
-    throw failure.reason;
-  }
-  for (const [node, part] of placements) {
-    delete node.geometry;
-    delete node.material;
-    node.asset = { id: assetId(part) };
-  }
+    if (part === 'rim') Object.assign(material, { metallic: 1, roughness: 0.15 });
+    const castShadow = !smallParts.has(part) && part !== 'jar' && part !== 'rim' && mesh.castShadow;
+    return { ...mesh, material, castShadow };
+  }) };
+  return economical ? economizeModel(asset, part) : asset;
+}
+
+function economizeModel(asset, part) {
+  return { ...asset, parts: asset.parts.map(mesh => {
+    const material = { ...mesh.material, transmission: 0 };
+    if (glassParts.has(part)) Object.assign(material, economicalGlass);
+    delete material.normalMap;
+    return { ...mesh, material, castShadow: false };
+  }) };
+}
+
+export async function economizeCombScene(env) {
+  await import('../../assets/67js/replace-textured-parts.js');
+  const recipe = env.scene.exportRecipe();
+  const glass = recipe.materials.find(material => material.id === 'glass');
+  const ops = [
+    { type: 'remove-material', id: 'glass' },
+    { type: 'add-material', material: { ...glass, ...economicalGlass, tag: 'surface' } },
+    { type: 'set-environment', environment: { areaLights: [] } },
+    { type: 'set-effects', effects: economicalEffects },
+  ];
+  const styled = new Set();
+  const procedural = [];
   for (const node of recipe.nodes) {
-    if (!/^dipper-ring-\d+$/.test(node.id)) continue;
-    delete node.geometry;
-    delete node.material;
+    const part = partFor(node);
+    const key = part && assetId(part) + ':0';
+    if (env.assets.has(key) && !styled.has(key)) {
+      env.assets.set(key, economizeModel(env.assets.get(key), part));
+      styled.add(key);
+    }
+    if (node.geometry) {
+      ops.push({ type: 'set-node', id: node.id, castShadow: false });
+      procedural.push(env.nodes.get(node.id));
+    }
   }
-  return assets;
+  env.scene.apply(ops, { expectedRevision: env.scene.revision });
+  env.renderer.pixelRatio = Math.min(env.renderer.pixelRatio, 0.5);
+  env.renderer.resize();
+  env.renderer.replaceParts(env.scene.parts);
+  for (const node of procedural) node.castShadow = false;
+}
+
+function replaceNodes(env, nodes) {
+  const ops = nodes.flatMap(node => [
+    { type: 'remove-node', id: node.id },
+    { type: 'add-node', node },
+  ]);
+  env.scene.apply(ops, { expectedRevision: env.scene.revision });
+}
+
+function mountModel(env, id, asset, placements, part) {
+  const original = placements.map(nodeId => env.nodes.get(nodeId));
+  const count = original.length;
+  if (part === 'dipper') {
+    for (const node of env.nodes.values()) if (/^dipper-ring-\d+$/.test(node.id)) original.push(node);
+  }
+  const replacements = original.map(({ geometry, material, castShadow, ...node }, index) =>
+    index < count ? { ...node, asset: { id } } : node);
+  const key = id + ':0';
+  env.assets.set(key, asset);
+  const revision = env.scene.revision;
+  try {
+    replaceNodes(env, replacements);
+    env.renderer.replaceParts(env.scene.parts);
+  } catch (error) {
+    env.assets.delete(key);
+    if (env.scene.revision !== revision) {
+      replaceNodes(env, original);
+      env.renderer.replaceParts(env.scene.parts);
+    }
+    throw error;
+  }
+}
+
+export async function streamCombAssets(env, isEconomical) {
+  const controller = new AbortController();
+  const dispose = env.dispose;
+  if (dispose) env.dispose = () => { controller.abort(); dispose(); };
+  const stop = () => controller.abort();
+  window.addEventListener('pagehide', stop, { once: true });
+  const { signal } = controller;
+  const placements = new Map();
+  for (const node of env.nodes.values()) {
+    const part = partFor(node);
+    if (!part) continue;
+    if (!placements.has(part)) placements.set(part, []);
+    placements.get(part).push(node.id);
+  }
+  try {
+    await Promise.all([
+      loadAgentSceneModules({ nodes: [{ asset: {} }] }),
+      import('../../assets/67js/replace-textured-parts.js'),
+    ]);
+    await Promise.all([...placements].map(async ([part, nodes]) => {
+      let model;
+      try {
+        model = await loadGltf(new URL(`./assets/${part}.glb`, import.meta.url), {
+          signal, maxBytes: 1024 * 1024,
+          ...(isEconomical() && { maxTexturePixels: 2 * 256 * 256 }),
+        });
+        if (signal.aborted) { model.dispose(); return; }
+        const asset = styleModel(model, part, env.base.get(nodes[0]), isEconomical());
+        if (!asset.parts.length) throw new Error('The model has no drawable meshes.');
+        mountModel(env, assetId(part), asset, nodes, part);
+      } catch (error) {
+        model?.dispose();
+        if (!signal.aborted) console.warn(`Comb: using procedural ${part}.`, error);
+      }
+    }));
+  } catch (error) {
+    if (!signal.aborted) console.warn('Comb: using procedural models.', error);
+  } finally {
+    window.removeEventListener('pagehide', stop);
+  }
 }

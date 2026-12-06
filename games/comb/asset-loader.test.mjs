@@ -1,0 +1,81 @@
+// With npm start running, run node --test games/comb/asset-loader.test.mjs.
+// Set COMB_TEST_URL if the server is not at http://127.0.0.1:8080.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { chromium } from 'playwright';
+
+test('Comb stays playable when one GLB is missing and another fails to mount', async () => {
+  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const floorGate = Promise.withResolvers();
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+    const errors = [];
+    const missing = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('response', response => {
+      if (new URL(response.url()).pathname.endsWith('/assets/label.glb')) missing.push(response.status());
+    });
+    await page.route('**/games/comb/assets/label.glb', route => route.fulfill({ status: 404 }));
+    await page.route('**/games/comb/assets/floor.glb', async route => {
+      await floorGate.promise;
+      await route.continue();
+    });
+    const base = process.env.COMB_TEST_URL || 'http://127.0.0.1:8080';
+    await page.goto(new URL('/games/comb/index.html', base).href, { waitUntil: 'domcontentloaded' });
+    const wait = { timeout: 30000, polling: 150 };
+    await page.waitForFunction(() => window.__game?.frame > 0 && document.querySelector('#loading').hidden, null, wait);
+    assert.equal(await page.evaluate(() => window.__game.scene.exportRecipe().nodes.find(node => node.id === 'floor').geometry), 'box');
+    assert(await page.getByRole('button', { name: 'Start pouring', exact: true }).isEnabled());
+    await page.evaluate(() => {
+      const game = window.__game;
+      const { renderer, scene } = game;
+      const { context } = renderer;
+      const replaceParts = renderer.replaceParts;
+      renderer.replaceParts = function (...args) {
+        if (!scene.exportRecipe().nodes.find(node => node.id === 'floor').asset) return replaceParts.apply(this, args);
+        renderer.replaceParts = replaceParts;
+        const getError = context.getError;
+        context.getError = () => context.INVALID_OPERATION;
+        try {
+          return replaceParts.apply(this, args);
+        } catch (error) {
+          window.testMountFailure = { message: error.message, frame: game.frame };
+          throw error;
+        } finally {
+          context.getError = getError;
+        }
+      };
+    });
+    floorGate.resolve();
+    await page.waitForFunction(() => {
+      const game = window.__game;
+      return window.testMountFailure && game.frame > window.testMountFailure.frame + 1 && game.assets.size === 10;
+    }, null, wait);
+
+    const aim = await page.evaluate(() => window.__game.state.aim);
+    await page.getByRole('button', { name: 'Right →', exact: true }).press('Enter');
+    await page.waitForFunction(previous => window.__game.state.aim > previous, aim, wait);
+
+    const state = await page.evaluate(() => {
+      const { renderer, scene, error } = window.__game;
+      const { nodes } = scene.exportRecipe();
+      const primitive = id => {
+        const node = nodes.find(node => node.id === id);
+        const part = scene.parts.find(part => part.name === id);
+        return { geometry: node.geometry, asset: node.asset, drawn: renderer.partLocations.has(part) };
+      };
+      return {
+        error, label: primitive('label'), floor: primitive('floor'),
+        failure: window.testMountFailure.message,
+      };
+    });
+    assert.deepEqual(missing, [404]);
+    assert.match(state.failure, /^WebGL replacement allocation failed/);
+    assert.equal(state.error, undefined);
+    for (const node of [state.label, state.floor]) assert.deepEqual(node, { geometry: 'box', asset: undefined, drawn: true });
+    assert.deepEqual(errors, []);
+  } finally {
+    floorGate.resolve();
+    await browser.close();
+  }
+});
