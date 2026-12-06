@@ -1,5 +1,5 @@
 import { boot } from '../shared/scene-runtime.js';
-import { manyHands } from '../shared/films.js';
+import { manyHands } from './many-hands.js';
 
 boot('many-hands', manyHands).then(() => {
   document.querySelector('#loading').hidden = true;
